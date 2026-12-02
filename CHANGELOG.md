@@ -7,7 +7,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Conventional Changelog](https://github.com/conventional-changelog/conventional-changelog-config-spec/blob/master/versions/2.2.0/README.md),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.7.0](https://github.com/liblaf/sub-store/releases/tag/v0.7.0) - 2026-11-14
+## [v0.7.1](https://github.com/liblaf/sub-store/releases/tag/v0.7.1) - 2026-12-02
+
+### ✨ Features
+
+- add subscription header defaults and bwcounter quotas - [1dfd98f](https://github.com/liblaf/sub-store/commit/1dfd98f8a690cf9f6bc011a96ee03698e9c456a9) by [@liblaf](https://github.com/liblaf)
+
+### ❤️ Contributors
+
+- [@liblaf](https://github.com/liblaf)
+- [@renovate[bot]](https://github.com/apps/renovate)
+- [@liblaf-copier[bot]](https://github.com/apps/liblaf-copier)
+
+## [v0.7.0](https://github.com/liblaf/sub-store/releases/tag/v0.7.0) - 2026-11-15
 
 ### 💥 BREAKING CHANGES
 
@@ -19,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ❤️ Contributors
 
+- [@liblaf-release-please[bot]](https://github.com/apps/liblaf-release-please)
 - [@renovate[bot]](https://github.com/apps/renovate)
 - [@liblaf](https://github.com/liblaf)
 - [@liblaf-copier[bot]](https://github.com/apps/liblaf-copier)
