@@ -130,6 +130,90 @@ describe("publishProfiles", () => {
     expect(YAML.parse(body).proxies).toContainEqual({ name: "Node", type: "direct" });
   });
 
+  test("serves default Worker headers and aggregated Subscription-Userinfo across mixed providers", async () => {
+    const directory = await makeDirectory();
+    const file = path.join(directory, "stash.yaml");
+    const id = "0123456789ABCDEFGHJK";
+    await fs.writeFile(
+      file,
+      YAML.stringify({
+        "__sub-store": { id, target: "stash" },
+        "proxy-providers": {
+          Expiring: { url: "https://example.invalid/expiring" },
+          Perpetual: { url: "https://example.invalid/perpetual" },
+          Counter: {
+            url: "https://example.invalid/counter",
+            "__sub-store": { bwcounter: "https://example.invalid/bwcounter" },
+          },
+        },
+      }),
+    );
+    spyOn(fetcher, "fetch").mockImplementation(async (url) => {
+      switch (String(url)) {
+        case "https://example.invalid/expiring":
+          return new Response("proxies: [{name: NodeA, type: direct}]", {
+            headers: {
+              "Subscription-Userinfo": "upload=10; download=20; total=100; expire=1791390742",
+            },
+          });
+        case "https://example.invalid/perpetual":
+          return new Response("proxies: [{name: NodeB, type: direct}]", {
+            headers: {
+              "Subscription-Userinfo": "upload=5; download=15; total=200; expire=",
+            },
+          });
+        case "https://example.invalid/counter":
+          return new Response("proxies: [{name: NodeC, type: direct}]");
+        case "https://example.invalid/bwcounter":
+          return Response.json({
+            monthly_bw_limit_b: 500,
+            bw_counter_b: 100,
+            bw_reset_day_of_month: 15,
+          });
+        default:
+          throw new Error(`Unexpected URL: ${String(url)}`);
+      }
+    });
+    const entries = new Map<string, Artifact>();
+    const env: Env = {
+      SUB_STORE_API_TOKEN: "secret",
+      KV: {
+        async put(key: string, body: string, options?: KVNamespacePutOptions): Promise<void> {
+          entries.set(key, { body, metadata: options?.metadata as Artifact["metadata"] });
+        },
+        async getWithMetadata(key: string) {
+          const entry = entries.get(key);
+          return {
+            value: entry?.body ?? null,
+            metadata: entry?.metadata ?? null,
+            cacheStatus: null,
+          };
+        },
+      } as KVNamespace,
+    };
+    mockFetch(async (input, init) => app.fetch(new Request(input, init), env));
+
+    await expect(
+      publishProfiles(file, { url: "https://example.test", token: "secret" }),
+    ).resolves.toBe(1);
+    const response = await app.request(
+      `https://example.test/subs/${id}/stash.yaml`,
+      undefined,
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toBe(
+      "attachment; filename*=UTF-8''stash.yaml",
+    );
+    expect(response.headers.get("Profile-Update-Interval")).toBe("24");
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe(
+      "https://github.com/liblaf/sub-store",
+    );
+    expect(response.headers.get("Subscription-Userinfo")).toBe(
+      "upload=15; download=135; total=800; expire=1791390742",
+    );
+  });
+
   test("publishes only the declared target with authorization", async () => {
     const directory = await makeDirectory();
     const file = path.join(directory, "profile.yaml");

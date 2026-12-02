@@ -91,7 +91,9 @@ for (const target of ["mihomo", "stash"] as const) {
             "Example Node",
             ...names,
           ]);
-          expect(artifact.metadata.headers).toEqual({});
+          expect(artifact.metadata.headers).toEqual({
+            "Subscription-Userinfo": "upload=0; download=50; total=200",
+          });
           expect(artifact.body).not.toContain("⌛");
           expect(artifact.body).not.toContain(counterUrl);
         } finally {
@@ -172,7 +174,9 @@ for (const target of ["mihomo", "stash"] as const) {
             "Example Node",
             ...names,
           ]);
-          expect(artifact.metadata.headers).toEqual({});
+          expect(artifact.metadata.headers).toEqual({
+            "Subscription-Userinfo": "upload=0; download=200; total=200",
+          });
         } finally {
           fetcher.fetch = originalFetch;
           await rm(directory, { recursive: true, force: true });

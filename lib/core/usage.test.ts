@@ -14,9 +14,11 @@ describe("Subscription-Userinfo", (): void => {
     expect(usageFromHeader("ignored=1; total=NaN")).toBeUndefined();
   });
 
-  test("serializes headers in protocol order and excludes bwcounter", (): void => {
+  test("serializes headers in protocol order and maps bwcounter usage without expiry", (): void => {
     expect(usageToHeader({ total: 3, upload: 1, expire: 4 })).toBe("upload=1; total=3; expire=4");
-    expect(usageToHeader({ source: "bwcounter", used: 1, total: 3, resetDay: 15 })).toBe("");
+    expect(usageToHeader({ source: "bwcounter", used: 1, total: 3, resetDay: 15 })).toBe(
+      "upload=0; download=1; total=3",
+    );
   });
 
   test("formats provider info without turning a bwcounter reset into expiry", (): void => {

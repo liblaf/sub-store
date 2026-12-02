@@ -57,11 +57,20 @@ export function usageFromHeader(header?: string | null): SubscriptionUserinfo | 
   return Object.keys(usage).length > 0 ? usage : undefined;
 }
 
+export function toSubscriptionUserinfo(usage?: Usage | null): SubscriptionUserinfo | undefined {
+  if (!usage) return undefined;
+  if (isBwcounterUsage(usage)) {
+    return { upload: 0, download: usage.used, total: usage.total };
+  }
+  return usage;
+}
+
 export function usageToHeader(usage?: Usage | null): string {
-  if (!usage || isBwcounterUsage(usage)) return "";
+  const userinfo = toSubscriptionUserinfo(usage);
+  if (!userinfo) return "";
   return (["upload", "download", "total", "expire"] as const)
     .flatMap((key: keyof SubscriptionUserinfo): string[] =>
-      usage[key] === undefined ? [] : [`${key}=${usage[key]}`],
+      userinfo[key] === undefined ? [] : [`${key}=${userinfo[key]}`],
     )
     .join("; ");
 }

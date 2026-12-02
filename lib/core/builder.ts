@@ -10,7 +10,13 @@ import type { ProviderOptions } from "./provider";
 import { createProxyWrapper } from "./proxy";
 import type { ProxyWrapper } from "./proxy";
 import type { NativeProxy } from "./template";
-import { infoProxyNames, usageFromBwcounter, usageFromHeader, usageToHeader } from "./usage";
+import {
+  infoProxyNames,
+  toSubscriptionUserinfo,
+  usageFromBwcounter,
+  usageFromHeader,
+  usageToHeader,
+} from "./usage";
 import type { SubscriptionUserinfo, Usage } from "./usage";
 
 export type BuildOptions = { profile: Profile };
@@ -131,9 +137,10 @@ export function unwrapProxies<T extends NativeProxy>(proxies: ProxyWrapper<T>[])
 }
 
 function mergeSubscriptionUserinfo(metadataList: Metadata[]): SubscriptionUserinfo | undefined {
-  const usageList: SubscriptionUserinfo[] = metadataList.flatMap(
-    ({ usage }): SubscriptionUserinfo[] => (usage && !("source" in usage) ? [usage] : []),
-  );
+  const usageList: SubscriptionUserinfo[] = metadataList.flatMap(({ usage }) => {
+    const userinfo = toSubscriptionUserinfo(usage);
+    return userinfo ? [userinfo] : [];
+  });
   if (!usageList.length) return undefined;
   const usage: SubscriptionUserinfo = {};
   for (const key of ["upload", "download", "total"] as const) {
@@ -141,8 +148,11 @@ function mergeSubscriptionUserinfo(metadataList: Metadata[]): SubscriptionUserin
       usage[key] = usageList.reduce((sum, providerUsage) => sum + providerUsage[key]!, 0);
     }
   }
-  if (usageList.every(({ expire }) => expire !== undefined)) {
-    usage.expire = Math.min(...usageList.map(({ expire }) => expire!));
+  const expires = usageList.flatMap(({ expire }) =>
+    expire !== undefined && expire > 0 ? [expire] : [],
+  );
+  if (expires.length) {
+    usage.expire = Math.min(...expires);
   }
   return Object.keys(usage).length ? usage : undefined;
 }

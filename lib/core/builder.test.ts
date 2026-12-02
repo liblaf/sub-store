@@ -50,9 +50,13 @@ class TestMihomoBuilder extends MihomoBuilder {
               total: 200,
               expire: Date.parse("2026-09-15T12:00:00Z") / 1000,
             }
-          : name === "Upload"
-            ? { upload: 10 }
-            : { download: 20, total: 100 };
+          : name === "Perpetual"
+            ? { upload: 7, download: 13, total: 500 }
+            : name === "Zeroexpire"
+              ? { upload: 3, download: 12, total: 300, expire: 0 }
+              : name === "Upload"
+                ? { upload: 10 }
+                : { download: 20, total: 100 };
     return {
       proxies: [
         createProxyWrapper({
@@ -118,7 +122,7 @@ describe("Builder provider metadata", (): void => {
       { name: "[Beta] 📥 2026-08-31", type: "direct", udp: true },
     ]);
     expect(artifact.metadata.headers).toEqual({
-      "Subscription-Userinfo": "upload=20; download=30; total=100; expire=1790769600",
+      "Subscription-Userinfo": "upload=20; download=130; total=300; expire=1790769600",
     });
   });
 
@@ -142,7 +146,9 @@ describe("Builder provider metadata", (): void => {
       "[Beta] 🔁 15",
       "[Beta] 📥 2026-08-31",
     ]);
-    expect(artifact.metadata.headers).toEqual({});
+    expect(artifact.metadata.headers).toEqual({
+      "Subscription-Userinfo": "upload=0; download=100; total=200",
+    });
   });
 
   test("sums complete header usage and selects the earliest expiration", async () => {
@@ -157,6 +163,39 @@ describe("Builder provider metadata", (): void => {
     const artifact = await builder.build();
     expect(artifact.metadata.headers).toEqual({
       "Subscription-Userinfo": `upload=25; download=45; total=300; expire=${Date.parse("2026-09-15T12:00:00Z") / 1000}`,
+    });
+  });
+
+  test("ignores missing and zero expirations when taking the earliest expiration", async () => {
+    const builder = new TestMihomoBuilder({
+      profile: PROFILE_SCHEMA.parse({
+        "proxy-providers": {
+          Alpha: { url: "https://example.invalid/alpha" },
+          Beta: {
+            url: "https://example.invalid/beta",
+            "__sub-store": { bwcounter: "https://example.invalid/beta/usage" },
+          },
+          Complete: { url: "https://example.invalid/complete" },
+          Perpetual: { url: "https://example.invalid/perpetual" },
+          Zeroexpire: { url: "https://example.invalid/zeroexpire" },
+        },
+      }),
+    });
+    const artifact = await builder.build();
+    expect(artifact.metadata.headers).toEqual({
+      "Subscription-Userinfo": `upload=35; download=170; total=1300; expire=${Date.parse("2026-09-15T12:00:00Z") / 1000}`,
+    });
+
+    const nonExpiring = new TestMihomoBuilder({
+      profile: PROFILE_SCHEMA.parse({
+        "proxy-providers": {
+          Perpetual: { url: "https://example.invalid/perpetual" },
+          Zeroexpire: { url: "https://example.invalid/zeroexpire" },
+        },
+      }),
+    });
+    expect((await nonExpiring.build()).metadata.headers).toEqual({
+      "Subscription-Userinfo": "upload=10; download=25; total=800",
     });
   });
 

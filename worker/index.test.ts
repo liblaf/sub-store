@@ -37,14 +37,21 @@ describe("subscription artifacts", (): void => {
     },
     [`artifacts/${id}/mihomo-smart.yaml`]: {
       body: "proxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n",
-      metadata: { headers: { "Subscription-Userinfo": "upload=5; total=6" } },
+      metadata: {
+        headers: {
+          "Content-Disposition": "attachment; filename*=UTF-8''Custom",
+          "Profile-Update-Interval": "12",
+          "Profile-Web-Page-Url": "https://example.test/account",
+          "Subscription-Userinfo": "upload=5; total=6",
+        },
+      },
     },
     [`artifacts/${legacyId}/stash.yaml`]: {
       body: "proxy-groups: []\n",
     },
   });
 
-  test("serves Mihomo through its bearer path with stored metadata", async (): Promise<void> => {
+  test("serves Mihomo through its bearer path with stored metadata and default headers", async (): Promise<void> => {
     const response = await app.request(
       `https://example.test/subs/${id}/mihomo.yaml`,
       undefined,
@@ -53,6 +60,13 @@ describe("subscription artifacts", (): void => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/yaml");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      "attachment; filename*=UTF-8''mihomo.yaml",
+    );
+    expect(response.headers.get("Profile-Update-Interval")).toBe("24");
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe(
+      "https://github.com/liblaf/sub-store",
+    );
     expect(response.headers.get("Subscription-Userinfo")).toBe(
       "upload=1; download=2; total=3; expire=4",
     );
@@ -64,7 +78,7 @@ describe("subscription artifacts", (): void => {
     );
   });
 
-  test("serves Stash through its bearer path", async (): Promise<void> => {
+  test("serves Stash through its bearer path with default headers", async (): Promise<void> => {
     const response = await app.request(
       `https://example.test/subs/${id}/stash.yaml`,
       undefined,
@@ -73,12 +87,19 @@ describe("subscription artifacts", (): void => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/yaml");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      "attachment; filename*=UTF-8''stash.yaml",
+    );
+    expect(response.headers.get("Profile-Update-Interval")).toBe("24");
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe(
+      "https://github.com/liblaf/sub-store",
+    );
     expect(await response.text()).toBe(
       `#SUBSCRIBED https://example.test/subs/${id}/stash.yaml\nproxy-groups: []\n`,
     );
   });
 
-  test("serves Smart through its distinct bearer path with stored metadata", async (): Promise<void> => {
+  test("serves Smart through its distinct bearer path preserving stored header overrides", async (): Promise<void> => {
     const response = await app.request(
       `https://example.test/subs/${id}/mihomo-smart.yaml`,
       undefined,
@@ -87,10 +108,35 @@ describe("subscription artifacts", (): void => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/yaml");
+    expect(response.headers.get("Content-Disposition")).toBe("attachment; filename*=UTF-8''Custom");
+    expect(response.headers.get("Profile-Update-Interval")).toBe("12");
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe("https://example.test/account");
     expect(response.headers.get("Subscription-Userinfo")).toBe("upload=5; total=6");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.text()).toBe(
       `#SUBSCRIBED https://example.test/subs/${id}/mihomo-smart.yaml\nproxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n`,
+    );
+  });
+
+  test("defaults Content-Disposition to mihomo-smart.yaml when metadata omits it", async (): Promise<void> => {
+    const smartEnv = createEnv({
+      [`artifacts/${id}/mihomo-smart.yaml`]: {
+        body: "proxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n",
+      },
+    });
+    const response = await app.request(
+      `https://example.test/subs/${id}/mihomo-smart.yaml`,
+      undefined,
+      smartEnv,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toBe(
+      "attachment; filename*=UTF-8''mihomo-smart.yaml",
+    );
+    expect(response.headers.get("Profile-Update-Interval")).toBe("24");
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe(
+      "https://github.com/liblaf/sub-store",
     );
   });
 
