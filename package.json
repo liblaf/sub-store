@@ -65,7 +65,7 @@
     "bunup": "0.16.32",
     "hono": "4.13.23",
     "oxfmt": "0.81.0",
-    "oxlint": "1.95.0",
+    "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
     "wrangler": "4.169.1"
