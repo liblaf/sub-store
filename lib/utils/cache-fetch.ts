@@ -9,6 +9,8 @@ import ky from "ky";
 import type { KyInstance, Options } from "ky";
 import { userCacheDir } from "platformdirs";
 
+import { describeError, DiagnosticError } from "@/lib/diagnostics";
+
 type CacheResponse = {
   body: string;
   init: ResponseInit;
@@ -20,7 +22,7 @@ type CacheEntry = {
   storedAt?: number;
 };
 
-export type ResponseValidator = (response: Response) => void | Promise<void>;
+export type ResponseValidator = (response: Response) => void | Promise<unknown>;
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const CACHE_TTL_MS = DAY_MS;
@@ -99,12 +101,14 @@ export class Fetcher {
     let fetched: Response;
     try {
       fetched = await this.ky(url, options);
-      if (!fetched.ok) throw new Error("Upstream returned an unsuccessful response");
+      if (!fetched.ok) throw new DiagnosticError(`HTTP ${fetched.status}.`);
       await this.validate(fetched, validator);
     } catch (error) {
       if (!cached) throw error;
       await this.validate(cached.response, validator);
-      consola.warn(`Upstream fetch failed; using stale cache: ${formatUrlForLog(url)}`);
+      consola.warn(
+        `Refresh failed for ${formatUrlForLog(url)}. ${describeError(error)} Using stale cache.`,
+      );
       staleResponses.add(cached.response);
       return cached.response;
     }

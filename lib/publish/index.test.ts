@@ -533,12 +533,14 @@ describe("publishProfiles", () => {
     await fs.writeFile(path.join(directory, "two.yaml"), profile("0123456789ABCDEFGHJM"));
     spyOn(MihomoBuilder.prototype, "build")
       .mockResolvedValueOnce(artifact("one"))
-      .mockRejectedValueOnce(new Error("build failed"));
+      .mockRejectedValueOnce(new Error("private build diagnostics"));
     spyOn(StashBuilder.prototype, "build").mockResolvedValue(artifact("stash"));
     const fetch = spyOn(globalThis, "fetch");
     await expect(
       publishProfiles(directory, { url: "https://example.test", token: "token" }),
-    ).rejects.toThrow("build failed");
+    ).rejects.toThrow(
+      "Profile 2 of 2 (mihomo) failed to build. Unexpected error. Details withheld to protect credentials.",
+    );
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -611,7 +613,7 @@ describe("publishProfiles", () => {
     });
     await expect(
       publishProfiles(directory, { url: "https://example.test", token: "token" }),
-    ).rejects.toThrow("Artifact upload failed (HTTP 500)");
+    ).rejects.toThrow("Upload 1 of 2 (mihomo) failed (HTTP 500)");
     expect(calls).toBe(1);
   });
 
@@ -626,6 +628,26 @@ describe("publishProfiles", () => {
     });
     await publishProfiles(directory, { url: "https://example.test", token: "token" });
     expect(requestInit?.redirect).toBe("error");
+  });
+
+  test("identifies the failed upload without exposing a redirect URL or the profile ID", async () => {
+    const directory = await makeDirectory();
+    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK", "stash"));
+    await fs.writeFile(path.join(directory, "two.yaml"), profile("0123456789ABCDEFGHJM", "stash"));
+    let calls = 0;
+    mockFetch(async (input) => {
+      if (++calls === 1) return new Response(null, { status: 204 });
+      throw Object.assign(new TypeError(`Redirect fetching ${String(input)}`), {
+        code: "UnexpectedRedirect",
+      });
+    });
+    const failure = await publishProfiles(directory, {
+      url: "https://example.test",
+      token: "token",
+    }).catch((error: unknown) => error);
+    expect(String(failure)).toMatch(/Upload 2 of 2.*Redirect refused.*publish\.base-url/);
+    expect(String(failure)).not.toContain("0123456789ABCDEFGHJM");
+    expect(String(failure)).not.toContain("example.test");
   });
 
   test("rejects missing token and insecure non-local URLs before upload", async () => {
@@ -651,7 +673,7 @@ describe("publishProfiles", () => {
     const fetch = spyOn(globalThis, "fetch");
     await expect(
       publishProfiles(directory, { url: "https://example.test", token: "token" }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Upload 1 of 1 (mihomo) exceeds the 10 MiB upload limit");
     expect(fetch).not.toHaveBeenCalled();
   });
 });

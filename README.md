@@ -149,6 +149,12 @@ The Worker uses the `KV` binding in `wrangler.toml`. Download URLs are `/subs/<I
 
 Scheduling, systemd units, and local Mihomo installation and restarts are managed by the dotfiles repository.
 
+## 🔎 Diagnosing CLI failures
+
+`build` and `publish` write errors to stderr and exit with status 1. For example, `Profile 2 of 3 (stash) failed to build` identifies the second file in sorted path order. No uploads have started at that point. `Upload 2 of 3 (stash) failed (HTTP 401)` means the Worker accepted the first upload and rejected the second. Check `publish.token` against the Worker's `SUB_STORE_API_TOKEN`.
+
+YAML syntax errors include a line and column when available. Field indexes start at zero. For example, `proxy-providers[0]` identifies the first provider, and `proxy-groups[2].type` in the generated configuration refers to the third group after compilation. Each validation failure shows up to three issues. Diagnostics omit file paths, IDs, provider and header names, response bodies and raw Mihomo output because these can contain credentials.
+
 #### 📝 License
 
 Copyright © 2026 [liblaf](https://github.com/liblaf). <br />

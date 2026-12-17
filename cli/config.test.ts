@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { CliConfigError, resolvePublishConfig } from "@/cli/config";
+import { resolvePublishConfig } from "@/cli/config";
+import { DiagnosticError } from "@/lib/diagnostics";
 
 const directories: string[] = [];
 
@@ -74,7 +75,12 @@ test("an explicitly selected missing config fails even with an environment token
   const configPath = await temporaryConfig();
   await expect(
     resolvePublishConfig({ configPath, env: { SUB_STORE_API_TOKEN: "environment-token" } }),
-  ).rejects.toBeInstanceOf(CliConfigError);
+  ).rejects.toThrow("ENOENT");
+});
+
+test("identifies a missing publish token without suggesting environment credentials", async () => {
+  const configPath = await temporaryConfig("[publish]\n");
+  await expect(resolvePublishConfig({ configPath })).rejects.toThrow("publish.token");
 });
 
 for (const url of [
@@ -121,12 +127,8 @@ for (const [index, source] of [
     } catch (caught) {
       error = caught;
     }
-    expect(error).toBeInstanceOf(CliConfigError);
-    expect([
-      "Invalid TOML configuration",
-      "Invalid configuration options",
-      "Invalid publish base URL",
-    ]).toContain((error as Error).message);
+    expect(error).toBeInstanceOf(DiagnosticError);
+    expect((error as Error).message).toMatch(/TOML configuration|publish\.base-url/);
     expect(String(error)).not.toContain("private-config-secret");
     if (source) expect(String(error)).not.toContain(source);
     expect((error as Error).cause).toBeUndefined();

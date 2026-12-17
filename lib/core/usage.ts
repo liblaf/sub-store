@@ -1,5 +1,7 @@
 import { partial } from "filesize";
 
+import { DiagnosticError } from "@/lib/diagnostics";
+
 import { fetcher, isStaleResponse } from "../utils";
 
 export type Bwcounter = {
@@ -29,9 +31,8 @@ export type Usage = SubscriptionUserinfo | BwcounterUsage;
 
 export async function usageFromBwcounter(url?: string | null): Promise<BwcounterUsage | undefined> {
   if (!url) return undefined;
-  const response: Response = await fetcher.fetch(url, undefined, validateBwcounterResponse);
-  const bwcounter: unknown = await response.json();
-  if (!isBwcounter(bwcounter)) throw new Error("Invalid bwcounter response");
+  const response = await fetcher.fetch(url, undefined, parseBwcounter);
+  const bwcounter = await parseBwcounter(response);
   return {
     source: "bwcounter",
     used: bwcounter.bw_counter_b,
@@ -136,6 +137,14 @@ function isBwcounter(value: unknown): value is Bwcounter {
   );
 }
 
-async function validateBwcounterResponse(response: Response): Promise<void> {
-  if (!isBwcounter(await response.json())) throw new Error("Invalid bwcounter response");
+async function parseBwcounter(response: Response): Promise<Bwcounter> {
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new DiagnosticError("Expected a JSON response from bwcounter.");
+  }
+  if (!isBwcounter(data)) throw new DiagnosticError("Invalid bwcounter quota, usage or reset day.");
+  return data;
 }

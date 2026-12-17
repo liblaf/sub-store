@@ -1,6 +1,8 @@
 import YAML from "yaml";
 import type { ZodType } from "zod";
 
+import { DiagnosticError, parseSchema } from "@/lib/diagnostics";
+
 import { compilePattern } from "./filter";
 import type { Profile } from "./profile";
 
@@ -51,17 +53,13 @@ export function compileProfile(
   }
   const allProviderProxies = providerNames.flatMap((name) => providers.get(name)!);
   const proxies = [...profile.proxies, ...allProviderProxies, ...infoProxies];
-  const targets = new Set(BUILTIN_TARGETS);
-  for (const proxy of proxies) addUnique(targets, proxy.name);
-  for (const group of profile["proxy-groups"]) {
-    addUnique(targets, group.name);
-  }
-  for (const name of providerNames) {
+  const targets = collectTargets(proxies, profile["proxy-groups"]);
+  for (const [index, name] of providerNames.entries()) {
     if (targets.has(name))
-      throw new Error(`Provider name conflicts with a proxy or group: ${name}`);
+      throw new DiagnosticError(`proxy-providers[${index}] has the same name as a proxy or group.`);
   }
 
-  const groups: NativeGroup[] = profile["proxy-groups"].map((group) => {
+  const groups: NativeGroup[] = profile["proxy-groups"].map((group, index) => {
     const names = [...group.proxies];
     const include = group.filter === undefined ? undefined : compilePattern(group.filter);
     const exclude =
@@ -79,12 +77,12 @@ export function compileProfile(
         names.push(proxy.name);
       }
     };
-    for (const name of group.use) {
+    for (const [source, name] of group.use.entries()) {
       if (name === "$info") append(infoProxies);
       else if (providers.has(name)) append(providers.get(name)!);
       else
-        throw new Error(
-          `Proxy group ${group.name} references an unknown provider in use: ${name}. Use proxies for proxy or group references.`,
+        throw new DiagnosticError(
+          `proxy-groups[${index}].use[${source}] references an unknown provider. Use proxies for proxy or group references.`,
         );
     }
     if (group["include-all"] || group["include-all-proxies"]) append(profile.proxies);
@@ -120,7 +118,8 @@ export function renderProfile(options: {
   schema: ZodType<NativeConfig>;
 }): string {
   const config = compileProfile(options.profile, options.providers, options.infoProxies);
-  return YAML.stringify(options.schema.parse(config), { aliasDuplicateObjects: false });
+  const output = parseSchema(options.schema, config, "the generated configuration");
+  return YAML.stringify(output, { aliasDuplicateObjects: false });
 }
 
 function removePrivateFields(value: unknown): unknown {
@@ -136,11 +135,11 @@ function removePrivateFields(value: unknown): unknown {
 function applyEmptyFallbacks(config: NativeConfig): void {
   const proxies = new Set([...BUILTIN_TARGETS, ...config.proxies.map((proxy) => proxy.name)]);
   proxies.delete("GLOBAL");
-  for (const group of config["proxy-groups"]) {
+  for (const [index, group] of config["proxy-groups"].entries()) {
     const fallback = group["empty-fallback"];
     if (fallback === undefined) continue;
     if (typeof fallback !== "string" || !proxies.has(fallback)) {
-      throw new Error(`Proxy group ${group.name} has an invalid empty-fallback proxy`);
+      throw new DiagnosticError(`proxy-groups[${index}] has an invalid empty-fallback proxy.`);
     }
     if (group.proxies.length === 0) group.proxies = [fallback];
   }
@@ -154,10 +153,12 @@ function removeEmptyProxyGroups(config: NativeConfig): NativeConfig {
       groups.filter((group) => !group.proxies.length).map((group) => group.name),
     );
     if (!emptyNames.size) break;
-    for (const rule of config.rules ?? []) {
+    for (const [index, rule] of (config.rules ?? []).entries()) {
       const target = ruleTarget(rule.split(","));
       if (target && emptyNames.has(target)) {
-        throw new Error(`Routing rule targets an empty proxy group: ${target}`);
+        throw new DiagnosticError(
+          `rules[${index}] targets an empty proxy group. Check provider filters and group membership.`,
+        );
       }
     }
     groups = groups
@@ -171,25 +172,25 @@ function removeEmptyProxyGroups(config: NativeConfig): NativeConfig {
 }
 
 function assertReferencesExist(config: NativeConfig): void {
-  const targets = new Set(BUILTIN_TARGETS);
-  for (const proxy of config.proxies) addUnique(targets, proxy.name);
-  for (const group of config["proxy-groups"]) addUnique(targets, group.name);
-  for (const group of config["proxy-groups"]) {
-    for (const member of group.proxies) {
+  const targets = collectTargets(config.proxies, config["proxy-groups"]);
+  for (const [index, group] of config["proxy-groups"].entries()) {
+    for (const [position, member] of group.proxies.entries()) {
       if (!targets.has(member)) {
-        throw new Error(
-          `Proxy group ${group.name} references an unknown proxy or group: ${member}`,
+        throw new DiagnosticError(
+          `proxy-groups[${index}].proxies[${position}] references an unknown proxy or group.`,
         );
       }
     }
   }
-  for (const proxy of config.proxies) {
+  for (const [index, proxy] of config.proxies.entries()) {
     const dialer = proxy["dialer-proxy"];
     if (dialer !== undefined && (typeof dialer !== "string" || !targets.has(dialer))) {
-      throw new Error(`Proxy ${proxy.name} references an unknown dialer proxy`);
+      throw new DiagnosticError(
+        `Generated proxies[${index}].dialer-proxy references an unknown proxy or group.`,
+      );
     }
   }
-  for (const rule of config.rules ?? []) {
+  for (const [index, rule] of (config.rules ?? []).entries()) {
     const fields = rule.split(",");
     const type = fields[0]?.trim();
     const provider = fields[1]?.trim();
@@ -197,11 +198,13 @@ function assertReferencesExist(config: NativeConfig): void {
       type === "RULE-SET" &&
       (!provider || !Object.hasOwn(config["rule-providers"] ?? {}, provider))
     ) {
-      throw new Error(`Rule references an unknown rule provider: ${provider}`);
+      throw new DiagnosticError(
+        `rules[${index}] references an unknown rule provider. Check rule-providers.`,
+      );
     }
     const target = ruleTarget(fields);
     if (target && !targets.has(target))
-      throw new Error(`Rule references an unknown proxy or group: ${target}`);
+      throw new DiagnosticError(`rules[${index}] references an unknown proxy or group.`);
   }
 }
 
@@ -211,7 +214,14 @@ function assertAcyclicOutbounds(config: NativeConfig): void {
   const complete = new Set<string>();
   const visit = (name: string): void => {
     if (complete.has(name)) return;
-    if (active.has(name)) throw new Error(`Circular proxy or group reference: ${name}`);
+    if (active.has(name)) {
+      const group = config["proxy-groups"].findIndex((item) => item.name === name);
+      const location =
+        group >= 0
+          ? `proxy-groups[${group}]`
+          : `proxies[${config.proxies.findIndex((item) => item.name === name)}]`;
+      throw new DiagnosticError(`Circular proxy or group reference at ${location}.`);
+    }
     active.add(name);
     for (const member of edges.get(name)!) if (edges.has(member)) visit(member);
     active.delete(name);
@@ -241,7 +251,9 @@ function assertInfoProxiesAreDisplayOnly(config: NativeConfig, infoNames: Set<st
   };
   const assertRoutingTarget = (target: unknown): void => {
     if (typeof target === "string" && visit(target)) {
-      throw new Error("Routing references a display-only Info Proxy");
+      throw new DiagnosticError(
+        "Routing references a display-only Info Proxy. Keep $info separate from routing targets.",
+      );
     }
   };
   const subRules = isRecord(config["sub-rules"]) ? config["sub-rules"] : {};
@@ -320,7 +332,20 @@ function ruleTarget(fields: string[]): string | undefined {
   return fields[index]?.trim();
 }
 
-function addUnique(names: Set<string>, name: string): void {
-  if (names.has(name)) throw new Error(`Duplicate proxy or group name: ${name}`);
-  names.add(name);
+function collectTargets(proxies: NativeProxy[], groups: NativeGroup[]): Set<string> {
+  const targets = new Set(BUILTIN_TARGETS);
+  for (const [field, entries] of [
+    ["proxies", proxies],
+    ["proxy-groups", groups],
+  ] as const) {
+    for (const [index, { name }] of entries.entries()) {
+      if (targets.has(name)) {
+        throw new DiagnosticError(
+          `Duplicate proxy or group name at ${field}[${index}].name. Check built-in names and provider name overrides.`,
+        );
+      }
+      targets.add(name);
+    }
+  }
+  return targets;
 }

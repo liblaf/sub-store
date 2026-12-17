@@ -174,31 +174,28 @@ describe("native profile compiler", () => {
     "DIRECT",
     "Missing",
     "$unknown",
-  ])(
-    "rejects non-provider use source %s with a diagnostic identifying the group and source",
-    (source) => {
-      expect(() =>
-        compileProfile(
-          profile({
-            "proxy-groups": [
-              {
-                name: "PROXY",
-                type: "select",
-                proxies: ["Static"],
-                use: [source],
-                "include-all-providers": true,
-              },
-              { name: "Auto", type: "select", proxies: ["Static"] },
-            ],
-          }),
-          providers,
-          [],
-        ),
-      ).toThrow(
-        `Proxy group PROXY references an unknown provider in use: ${source}. Use proxies for proxy or group references.`,
-      );
-    },
-  );
+  ])("locates non-provider use source %s by group and source index", (source) => {
+    expect(() =>
+      compileProfile(
+        profile({
+          "proxy-groups": [
+            {
+              name: "PROXY",
+              type: "select",
+              proxies: ["Static"],
+              use: [source],
+              "include-all-providers": true,
+            },
+            { name: "Auto", type: "select", proxies: ["Static"] },
+          ],
+        }),
+        providers,
+        [],
+      ),
+    ).toThrow(
+      "proxy-groups[0].use[0] references an unknown provider. Use proxies for proxy or group references.",
+    );
+  });
 
   test("rejects ambiguous provider/group names", () => {
     expect(() =>

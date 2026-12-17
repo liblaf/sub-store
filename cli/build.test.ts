@@ -14,6 +14,7 @@ test("packaged CLI builds native YAML with merge keys into a private artifact", 
   const dir = await fs.mkdtemp(path.join(root, "tmp", "cli-test-"));
   let upstreamRequests = 0;
   let uploads = 0;
+  let uploadStatus = 204;
   const uploadTokens: (string | null)[] = [];
   const server = serve({
     hostname: "127.0.0.1",
@@ -22,7 +23,9 @@ test("packaged CLI builds native YAML with merge keys into a private artifact", 
       if (request.method === "PUT") {
         uploads += 1;
         uploadTokens.push(request.headers.get("authorization"));
-        return new Response(null, { status: 204 });
+        return new Response(uploadStatus === 204 ? null : "private Worker response", {
+          status: uploadStatus,
+        });
       }
       upstreamRequests += 1;
       return new Response("private upstream response", { status: 403 });
@@ -172,7 +175,8 @@ dns:
         new Response(mismatched.stderr).text(),
       ]);
       expect(mismatchExit).toBe(1);
-      if (target !== "stash") expect(mismatchStderr).toContain("mihomo executable");
+      expect(mismatchStderr).toContain(`requested target is ${target}`);
+      expect(mismatchStderr).not.toContain("mihomo executable");
       expect(mismatchStdout + mismatchStderr).not.toContain(secret);
       expect(upstreamRequests).toBe(0);
       expect(await fs.readFile(output, "utf8")).toBe(previousOutput);
@@ -200,7 +204,9 @@ dns:
       new Response(failed.stderr).text(),
     ]);
     expect(failedExit).toBe(1);
-    expect(failedStderr).toContain("Failed to build Stash configuration");
+    expect(failedStderr).toContain("stash");
+    expect(failedStderr).toContain("proxy-providers[0]");
+    expect(failedStderr).toContain("HTTP 403");
     expect(failedStdout + failedStderr).not.toContain(secret);
     expect(failedStdout + failedStderr).not.toContain("private upstream response");
     const configHome = path.join(dir, "config");
@@ -219,13 +225,13 @@ dns:
       SUB_STORE_URL: "https://user:private-environment-secret@example.invalid",
     };
     for (const [input, diagnostic] of [
-      [{ "__sub-store": { id: secret, target: "stash" } }, /Failed to publish profiles/],
+      [{ "__sub-store": { id: secret, target: "stash" } }, /__sub-store\.id.*UUID/],
       [
         {
           "__sub-store": { id: "0123456789ABCDEFGHJK", target: "stash" },
           "proxy-groups": [{ name: "Auto", type: secret, proxies: ["DIRECT"] }],
         },
-        /Invalid proxy-groups\[0\]\.type .*stash.*\bsmart\b/,
+        /stash.*proxy-groups\[0\]\.type.*\bsmart\b/,
       ],
     ] as const) {
       await fs.writeFile(profile, YAML.stringify(input));
@@ -325,6 +331,24 @@ dns:
       ...Array(4).fill(`Bearer ${configToken}`),
       ...Array(2).fill(`Bearer ${overrideToken}`),
     ]);
+    uploadStatus = 401;
+    const denied = spawn([process.execPath, entry.fullPath, "publish", nested], {
+      cwd: root,
+      env: configEnv,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [deniedExit, deniedStdout, deniedStderr] = await Promise.all([
+      denied.exited,
+      new Response(denied.stdout).text(),
+      new Response(denied.stderr).text(),
+    ]);
+    expect(deniedExit).toBe(1);
+    expect(deniedStderr).toMatch(/Upload 1 of 2.*stash.*HTTP 401.*publish\.token/);
+    for (const value of [configToken, "private Worker response", "0123456789ABCDEFGHJK"]) {
+      expect(deniedStdout + deniedStderr).not.toContain(value);
+    }
+    expect(uploads).toBe(7);
     await fs.writeFile(tomlPath, `[publish]\ntoken = "${configToken}`);
     const malformed = spawn(
       [process.execPath, entry.fullPath, "publish", nested, "--config", tomlPath],
@@ -338,7 +362,7 @@ dns:
     expect(malformedExit).toBe(1);
     expect(malformedStderr).toContain("Invalid TOML configuration");
     expect(malformedStdout + malformedStderr).not.toContain(configToken);
-    expect(uploads).toBe(6);
+    expect(uploads).toBe(7);
   } finally {
     await server.stop(true);
     await fs.rm(dir, { recursive: true, force: true });

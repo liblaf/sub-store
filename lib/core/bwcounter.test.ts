@@ -198,9 +198,11 @@ for (const target of ["mihomo", "stash"] as const) {
           failure = error;
         }
         expect(failure).toBeInstanceOf(Error);
-        expect((failure as Error).message).toBe(
-          "Provider fetch or validation failed: https://subscription.example.invalid",
-        );
+        expect((failure as Error).message).toContain("proxy-providers[0]");
+        expect((failure as Error).message).toContain("bwcounter");
+        expect(String(failure)).not.toContain("private-token");
+        expect(String(failure)).not.toContain("password");
+        expect(String(failure)).not.toContain("Upstream failure");
         expect((failure as Error).cause).toBeUndefined();
       } finally {
         fetcher.fetch = originalFetch;

@@ -1,6 +1,6 @@
-import YAML from "yaml";
 import type { ZodType } from "zod";
 
+import { parseSchema, parseYaml, withContext } from "@/lib/diagnostics";
 import { prepareProviderProxies } from "@/lib/pipeline/provider";
 import { fetcher, isStaleResponse, subconvert } from "@/lib/utils";
 
@@ -41,8 +41,11 @@ export abstract class Builder<T extends NativeProxy> {
   public async build(): Promise<Artifact> {
     assertProfileTarget(this.profile, this.target);
     const snapshots: ProviderSnapshot<T>[] = await Promise.all(
-      Object.entries(this.profile["proxy-providers"]).map(async ([name, provider]) => {
-        const { proxies, metadata } = await this.fetch(provider);
+      Object.entries(this.profile["proxy-providers"]).map(async ([name, provider], index) => {
+        const { proxies, metadata } = await withContext(
+          `Failed to load proxy-providers[${index}].`,
+          () => this.fetch(provider),
+        );
         return {
           name,
           proxies: prepareProviderProxies(proxies, provider),
@@ -84,15 +87,6 @@ export abstract class Builder<T extends NativeProxy> {
   }
 
   public async fetch(provider: ProviderOptions): Promise<FetchResult<T>> {
-    try {
-      return await this.fetchProvider(provider);
-    } catch {
-      // Upstream and YAML errors can contain subscription credentials or response content.
-      throw new Error(`Provider fetch or validation failed: ${new URL(provider.url).origin}`);
-    }
-  }
-
-  private async fetchProvider(provider: ProviderOptions): Promise<FetchResult<T>> {
     const url =
       provider["__sub-store"]?.format === "mixed"
         ? subconvert("clash", provider.url)
@@ -104,14 +98,16 @@ export abstract class Builder<T extends NativeProxy> {
       }
       headers[key] = Array.isArray(value) ? value.join(", ") : value;
     }
-    const response = await fetcher.fetch(url, { headers }, async (candidate) => {
-      this.providerSchema.parse(YAML.parse(await candidate.text()));
-    });
-    const config = this.providerSchema.parse(YAML.parse(await response.text()));
+    const parse = async (response: Response) =>
+      parseSchema(this.providerSchema, parseYaml(await response.text()), "the provider response");
+    const response = await fetcher.fetch(url, { headers }, parse);
+    const config = await parse(response);
     const date = new Date(response.headers.get("Date") ?? Date.now());
     const usage =
       usageFromHeader(response.headers.get("Subscription-Userinfo")) ??
-      (await usageFromBwcounter(provider["__sub-store"]?.bwcounter));
+      (await withContext("The bwcounter request failed.", () =>
+        usageFromBwcounter(provider["__sub-store"]?.bwcounter),
+      ));
     return {
       proxies: config.proxies.map((proxy) =>
         createProxyWrapper({ name: proxy.name, wrapped: proxy }),

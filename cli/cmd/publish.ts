@@ -2,9 +2,9 @@ import path from "node:path";
 
 import { Command } from "@commander-js/extra-typings";
 
-import { CliConfigError, resolvePublishConfig, subStoreConfigDir } from "@/cli/config";
+import { resolvePublishConfig, subStoreConfigDir } from "@/cli/config";
+import { describeError } from "@/lib/diagnostics";
 import { publishProfiles } from "@/lib/publish";
-import { PublishInputError } from "@/lib/publish/errors";
 
 export const publish = new Command("publish")
   .description("Build and upload profile artifacts to the Worker")
@@ -23,10 +23,6 @@ export const publish = new Command("publish")
       );
       console.log(`Published ${count} profile file(s).`);
     } catch (error) {
-      publish.error(
-        error instanceof PublishInputError || error instanceof CliConfigError
-          ? error.message
-          : "Failed to publish profiles; check the profiles, upload settings, and provider availability",
-      );
+      publish.error(`Failed to publish profiles. ${describeError(error)}`);
     }
   });

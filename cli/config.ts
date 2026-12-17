@@ -5,6 +5,8 @@ import { TOML } from "bun";
 import { userConfigDir } from "platformdirs";
 import { z } from "zod";
 
+import { DiagnosticError, parseSchema, withContext } from "@/lib/diagnostics";
+import { publishOrigin } from "@/lib/publish";
 import type { PublishOptions } from "@/lib/publish";
 
 const CONFIG_SCHEMA = z.strictObject({
@@ -13,8 +15,6 @@ const CONFIG_SCHEMA = z.strictObject({
     "base-url": z.string().trim().min(1).optional(),
   }),
 });
-
-export class CliConfigError extends Error {}
 
 type ConfigEnvironment = Readonly<Record<string, string | undefined>>;
 
@@ -29,46 +29,24 @@ export async function resolvePublishConfig(
 ): Promise<PublishOptions> {
   const env = options.env ?? process.env;
   const configPath = options.configPath ?? path.join(subStoreConfigDir(env), "config.toml");
-  let text: string;
-  try {
-    text = await fs.readFile(configPath, "utf8");
-  } catch {
-    throw new CliConfigError("Failed to read configuration file");
-  }
+  const text = await withContext(
+    "Failed to read configuration file. Check --config or config.toml.",
+    () => fs.readFile(configPath, "utf8"),
+  );
 
   let parsed: unknown;
   try {
     parsed = TOML.parse(text);
   } catch {
-    throw new CliConfigError("Invalid TOML configuration");
+    throw new DiagnosticError(
+      "Invalid TOML configuration. Check the syntax of the selected config file.",
+    );
   }
-  const result = CONFIG_SCHEMA.safeParse(parsed);
-  if (!result.success) throw new CliConfigError("Invalid configuration options");
-  const config = result.data;
+  const config = parseSchema(CONFIG_SCHEMA, parsed, "the TOML configuration");
   const url = config.publish["base-url"] ?? "https://subs.liblaf.me";
-  validateBaseUrl(url);
+  publishOrigin(url);
   return {
     token: config.publish.token,
     url,
   };
-}
-
-function validateBaseUrl(value: string): void {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new CliConfigError("Invalid publish base URL");
-  }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (
-    !(url.protocol === "https:" || (local && url.protocol === "http:")) ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  ) {
-    throw new CliConfigError("Invalid publish base URL");
-  }
 }

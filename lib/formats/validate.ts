@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { DiagnosticError } from "@/lib/diagnostics";
+
 export async function validateWithMihomo(body: string): Promise<void> {
   const directory: string = await fs.mkdtemp(path.join(os.tmpdir(), "sub-store-mihomo-"));
   try {
@@ -24,8 +26,11 @@ export async function validateWithMihomo(body: string): Promise<void> {
                   ? "Diagnostic output exceeded the 1 MiB limit. Check the generated configuration locally."
                   : error.killed
                     ? "Validation exceeded 60 seconds. Check provider and geodata availability locally."
-                    : "Check the generated configuration with mihomo -t locally; native diagnostics are withheld because they may contain credentials.";
-            reject(new Error(`Mihomo configuration validation failed. ${reason}`));
+                    : "Check the generated configuration with mihomo -t locally. Native diagnostics may contain credentials.";
+            const status = typeof error.code === "number" ? ` (exit ${error.code})` : "";
+            reject(
+              new DiagnosticError(`Mihomo configuration validation failed${status}. ${reason}`),
+            );
             return;
           }
           resolve();

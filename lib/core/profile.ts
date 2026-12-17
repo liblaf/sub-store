@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { DiagnosticError } from "@/lib/diagnostics";
+
 import { REGEX_PATTERN_SCHEMA } from "./filter";
 import { PROVIDER_SCHEMA } from "./provider";
 
@@ -81,6 +83,8 @@ export type Profile = z.infer<typeof PROFILE_SCHEMA>;
 export function assertProfileTarget(profile: Profile, target: ProfileTarget): void {
   const declared = profile["__sub-store"]?.target;
   if (declared !== undefined && declared !== target) {
-    throw new Error(`Profile declares ${declared} but requested target is ${target}`);
+    throw new DiagnosticError(
+      `Profile declares ${declared} but requested target is ${target}. Check __sub-store.target.`,
+    );
   }
 }
