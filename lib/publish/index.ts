@@ -1,3 +1,5 @@
+import { ZodError } from "zod";
+
 import { loadProfile } from "@/lib/core/load-profile";
 import type { Profile, ProfileTarget } from "@/lib/core/profile";
 import { buildProfile } from "@/lib/formats/build";
@@ -51,7 +53,23 @@ export async function publishProfiles(inputPath: string, options: PublishOptions
   const artifacts = new Map<string, ArtifactUpload>();
   for (const { profile, id, target } of profiles) {
     const group = artifacts.get(id) ?? {};
-    group[target] = await buildProfile(profile, target);
+    try {
+      group[target] = await buildProfile(profile, target);
+    } catch (error) {
+      const issue = error instanceof ZodError ? error.issues[0] : undefined;
+      if (
+        issue?.code === "invalid_value" &&
+        issue.path[0] === "proxy-groups" &&
+        typeof issue.path[1] === "number" &&
+        issue.path[2] === "type"
+      ) {
+        // Only report the generated index and schema options, never profile values.
+        throw new PublishInputError(
+          `Invalid proxy-groups[${issue.path[1]}].type in the generated ${target} configuration. Expected one of ${issue.values.join(", ")}.`,
+        );
+      }
+      throw error;
+    }
     artifacts.set(id, group);
   }
   const uploads: { id: string; body: string }[] = [];

@@ -218,21 +218,32 @@ dns:
       SUB_STORE_API_TOKEN: secret,
       SUB_STORE_URL: "https://user:private-environment-secret@example.invalid",
     };
-    await fs.writeFile(profile, YAML.stringify({ "__sub-store": { id: secret, target: "stash" } }));
-    const failedPublish = spawn([process.execPath, entry.fullPath, "publish", profile], {
-      cwd: root,
-      env: configEnv,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [publishExit, publishStdout, publishStderr] = await Promise.all([
-      failedPublish.exited,
-      new Response(failedPublish.stdout).text(),
-      new Response(failedPublish.stderr).text(),
-    ]);
-    expect(publishExit).toBe(1);
-    expect(publishStderr).toContain("Failed to publish profiles");
-    expect(publishStdout + publishStderr).not.toContain(secret);
+    for (const [input, diagnostic] of [
+      [{ "__sub-store": { id: secret, target: "stash" } }, /Failed to publish profiles/],
+      [
+        {
+          "__sub-store": { id: "0123456789ABCDEFGHJK", target: "stash" },
+          "proxy-groups": [{ name: "Auto", type: secret, proxies: ["DIRECT"] }],
+        },
+        /Invalid proxy-groups\[0\]\.type .*stash.*\bsmart\b/,
+      ],
+    ] as const) {
+      await fs.writeFile(profile, YAML.stringify(input));
+      const failedPublish = spawn([process.execPath, entry.fullPath, "publish", profile], {
+        cwd: root,
+        env: configEnv,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [publishExit, publishStdout, publishStderr] = await Promise.all([
+        failedPublish.exited,
+        new Response(failedPublish.stdout).text(),
+        new Response(failedPublish.stderr).text(),
+      ]);
+      expect(publishExit).toBe(1);
+      expect(publishStderr).toMatch(diagnostic);
+      expect(publishStdout + publishStderr).not.toContain(secret);
+    }
     const empty = path.join(dir, `empty-${secret}`);
     await fs.mkdir(empty);
     const emptyPublish = spawn([process.execPath, entry.fullPath, "publish", empty], {

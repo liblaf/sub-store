@@ -63,7 +63,7 @@ function mockFetch(
 }
 
 describe("publishProfiles", () => {
-  test("builds, uploads, and serves conventional subscription headers", async () => {
+  test("publishes and serves a Stash Smart group with subscription headers", async () => {
     const directory = await makeDirectory();
     const file = path.join(directory, "stash.yaml");
     const id = "0123456789ABCDEFGHJK";
@@ -78,6 +78,9 @@ describe("publishProfiles", () => {
           "web-page-url": "https://example.test/账户",
         },
         "proxy-providers": { Example: { url: "https://example.invalid/subscription" } },
+        "proxy-groups": [
+          { name: "Auto", type: "smart", use: ["Example"], "policy-priority": "Node:0.8" },
+        ],
       }),
     );
     spyOn(fetcher, "fetch").mockResolvedValue(
@@ -126,8 +129,12 @@ describe("publishProfiles", () => {
     );
     const body = await response.text();
     expect(body.startsWith(`#SUBSCRIBED https://example.test/subs/${id}/stash.yaml\n`)).toBe(true);
-    expect(YAML.parse(body)).not.toHaveProperty("__sub-store");
-    expect(YAML.parse(body).proxies).toContainEqual({ name: "Node", type: "direct" });
+    const config = YAML.parse(body);
+    expect(config).not.toHaveProperty("__sub-store");
+    expect(config.proxies).toContainEqual({ name: "Node", type: "direct" });
+    expect(config["proxy-groups"]).toEqual([
+      { name: "Auto", type: "smart", proxies: ["Node"], "policy-priority": "Node:0.8" },
+    ]);
   });
 
   test("serves default Worker headers and aggregated Subscription-Userinfo across mixed providers", async () => {

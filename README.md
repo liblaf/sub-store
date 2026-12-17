@@ -90,6 +90,8 @@ Unknown or ambiguous references, duplicate proxy names, proxy/group cycles, and 
 
 Mihomo Smart profiles declare `__sub-store.target: mihomo-smart` and support `type: smart` proxy groups alongside the regular Mihomo group types. Native Smart options such as `uselightgbm`, `collectdata`, `prefer-asn`, and root `lgbm-*` settings are preserved. Provider expansion, filters, YAML anchors, and `$info` work the same way as in Mihomo profiles.
 
+For [Smart groups in Stash 5.1+](https://stash.wiki/en/proxy-protocols/smart-group), keep `__sub-store.target: stash` and set the group's `type` to `smart`. The compiler expands provider references and preserves native settings such as `policy-priority`.
+
 ## ⌨️ Build
 
 Install dependencies from a checkout and put `mihomo` on `PATH` for Mihomo builds. A Stash build needs Bun alone. For Mihomo Smart, install the [Smart-capable core](https://github.com/vernesong/mihomo/releases/tag/Prerelease-Alpha) as `mihomo` on `PATH`:

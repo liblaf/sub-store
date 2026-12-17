@@ -113,11 +113,11 @@ export function compileProfile(
   return postprocessed;
 }
 
-export function renderProfile<T>(options: {
+export function renderProfile(options: {
   profile: Profile;
   providers: ReadonlyMap<string, NativeProxy[]>;
   infoProxies: NativeProxy[];
-  schema: ZodType<T>;
+  schema: ZodType<NativeConfig>;
 }): string {
   const config = compileProfile(options.profile, options.providers, options.infoProxies);
   return YAML.stringify(options.schema.parse(config), { aliasDuplicateObjects: false });
