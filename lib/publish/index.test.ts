@@ -6,12 +6,14 @@ import path from "node:path";
 import ky from "ky";
 import YAML from "yaml";
 
-import type { Artifact } from "@/lib/core/builder";
 import { MihomoBuilder } from "@/lib/formats/mihomo/builder";
 import { StashBuilder } from "@/lib/formats/stash/builder";
+import { STASH_CONFIG_SCHEMA } from "@/lib/formats/stash/schema";
 import { publishProfiles } from "@/lib/publish";
+import { ARTIFACT_UPLOAD_SCHEMA } from "@/lib/publish/schema";
 import { fetcher } from "@/lib/utils";
 import { Fetcher } from "@/lib/utils/cache-fetch";
+import { createEnv } from "@/tests/worker/test-env";
 import app from "@/worker";
 
 const artifact = (
@@ -36,7 +38,9 @@ const profile = (
 
 const temporaryDirectories: string[] = [];
 const makeDirectory = async (): Promise<string> => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sub-store-publish-test-"));
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "sub-store-publish-test-"),
+  );
   temporaryDirectories.push(directory);
   return directory;
 };
@@ -56,10 +60,18 @@ function stubBuilders(): void {
 }
 
 function mockFetch(
-  handler: (...args: Parameters<typeof fetch>) => Promise<Response>,
-): ReturnType<typeof spyOn> {
-  const implementation = Object.assign(handler, { preconnect: fetch.preconnect });
-  return spyOn(globalThis, "fetch").mockImplementation(implementation);
+  handler: (request: Request) => Response | Promise<Response>,
+): void {
+  const handle = async (input: Request | URL | string, init?: RequestInit) => {
+    const request =
+      input instanceof Request
+        ? new Request(input, init)
+        : new Request(String(input), init);
+    return handler(request);
+  };
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(handle, { preconnect: fetch.preconnect }),
+  );
 }
 
 describe("publishProfiles", () => {
@@ -77,35 +89,28 @@ describe("publishProfiles", () => {
           "update-interval": 12,
           "web-page-url": "https://example.test/账户",
         },
-        "proxy-providers": { Example: { url: "https://example.invalid/subscription" } },
+        "proxy-providers": {
+          Example: { url: "https://example.invalid/subscription" },
+        },
         "proxy-groups": [
-          { name: "Auto", type: "smart", use: ["Example"], "policy-priority": "Node:0.8" },
+          {
+            name: "Auto",
+            type: "smart",
+            use: ["Example"],
+            "policy-priority": "Node:0.8",
+          },
         ],
       }),
     );
     spyOn(fetcher, "fetch").mockResolvedValue(
       new Response("proxies: [{name: Node, type: direct}]", {
-        headers: { "Subscription-Userinfo": "upload=1; download=2; total=3; expire=4" },
+        headers: {
+          "Subscription-Userinfo": "upload=1; download=2; total=3; expire=4",
+        },
       }),
     );
-    const entries = new Map<string, Artifact>();
-    const env: Env = {
-      SUB_STORE_API_TOKEN: "secret",
-      KV: {
-        async put(key: string, body: string, options?: KVNamespacePutOptions): Promise<void> {
-          entries.set(key, { body, metadata: options?.metadata as Artifact["metadata"] });
-        },
-        async getWithMetadata(key: string) {
-          const entry = entries.get(key);
-          return {
-            value: entry?.body ?? null,
-            metadata: entry?.metadata ?? null,
-            cacheStatus: null,
-          };
-        },
-      } as KVNamespace,
-    };
-    mockFetch(async (input, init) => app.fetch(new Request(input, init), env));
+    const { env, entries } = createEnv({ token: "secret" });
+    mockFetch((request) => app.fetch(request, env));
 
     await expect(
       publishProfiles(file, { url: "https://example.test", token: "secret" }),
@@ -128,12 +133,21 @@ describe("publishProfiles", () => {
       "upload=1; download=2; total=3; expire=4",
     );
     const body = await response.text();
-    expect(body.startsWith(`#SUBSCRIBED https://example.test/subs/${id}/stash.yaml\n`)).toBe(true);
-    const config = YAML.parse(body);
+    expect(
+      body.startsWith(
+        `#SUBSCRIBED https://example.test/subs/${id}/stash.yaml\n`,
+      ),
+    ).toBe(true);
+    const config = STASH_CONFIG_SCHEMA.parse(YAML.parse(body));
     expect(config).not.toHaveProperty("__sub-store");
     expect(config.proxies).toContainEqual({ name: "Node", type: "direct" });
     expect(config["proxy-groups"]).toEqual([
-      { name: "Auto", type: "smart", proxies: ["Node"], "policy-priority": "Node:0.8" },
+      {
+        name: "Auto",
+        type: "smart",
+        proxies: ["Node"],
+        "policy-priority": "Node:0.8",
+      },
     ]);
   });
 
@@ -155,50 +169,38 @@ describe("publishProfiles", () => {
         },
       }),
     );
-    spyOn(fetcher, "fetch").mockImplementation(async (url) => {
-      switch (String(url)) {
-        case "https://example.invalid/expiring":
-          return new Response("proxies: [{name: NodeA, type: direct}]", {
-            headers: {
-              "Subscription-Userinfo": "upload=10; download=20; total=100; expire=1791390742",
-            },
-          });
-        case "https://example.invalid/perpetual":
-          return new Response("proxies: [{name: NodeB, type: direct}]", {
-            headers: {
-              "Subscription-Userinfo": "upload=5; download=15; total=200; expire=",
-            },
-          });
-        case "https://example.invalid/counter":
-          return new Response("proxies: [{name: NodeC, type: direct}]");
-        case "https://example.invalid/bwcounter":
-          return Response.json({
-            monthly_bw_limit_b: 500,
-            bw_counter_b: 100,
-            bw_reset_day_of_month: 15,
-          });
-        default:
-          throw new Error(`Unexpected URL: ${String(url)}`);
-      }
-    });
-    const entries = new Map<string, Artifact>();
-    const env: Env = {
-      SUB_STORE_API_TOKEN: "secret",
-      KV: {
-        async put(key: string, body: string, options?: KVNamespacePutOptions): Promise<void> {
-          entries.set(key, { body, metadata: options?.metadata as Artifact["metadata"] });
-        },
-        async getWithMetadata(key: string) {
-          const entry = entries.get(key);
-          return {
-            value: entry?.body ?? null,
-            metadata: entry?.metadata ?? null,
-            cacheStatus: null,
-          };
-        },
-      } as KVNamespace,
-    };
-    mockFetch(async (input, init) => app.fetch(new Request(input, init), env));
+    spyOn(fetcher, "fetch").mockImplementation((url) =>
+      Promise.try(() => {
+        switch (String(url)) {
+          case "https://example.invalid/expiring":
+            return new Response("proxies: [{name: NodeA, type: direct}]", {
+              headers: {
+                "Subscription-Userinfo":
+                  "upload=10; download=20; total=100; expire=1791390742",
+              },
+            });
+          case "https://example.invalid/perpetual":
+            return new Response("proxies: [{name: NodeB, type: direct}]", {
+              headers: {
+                "Subscription-Userinfo":
+                  "upload=5; download=15; total=200; expire=",
+              },
+            });
+          case "https://example.invalid/counter":
+            return new Response("proxies: [{name: NodeC, type: direct}]");
+          case "https://example.invalid/bwcounter":
+            return Response.json({
+              monthly_bw_limit_b: 500,
+              bw_counter_b: 100,
+              bw_reset_day_of_month: 15,
+            });
+          default:
+            throw new Error(`Unexpected URL: ${String(url)}`);
+        }
+      }),
+    );
+    const { env } = createEnv({ token: "secret" });
+    mockFetch((request) => app.fetch(request, env));
 
     await expect(
       publishProfiles(file, { url: "https://example.test", token: "secret" }),
@@ -227,8 +229,8 @@ describe("publishProfiles", () => {
     await fs.writeFile(file, profile("0123456789ABCDEFGHJK"));
     stubBuilders();
     const requests: Request[] = [];
-    mockFetch(async (input, init) => {
-      requests.push(new Request(input, init));
+    mockFetch((request) => {
+      requests.push(request);
       return new Response(null, { status: 204 });
     });
 
@@ -251,23 +253,34 @@ describe("publishProfiles", () => {
     const directory = await makeDirectory();
     const id = "0123456789ABCDEFGHJK";
     await fs.writeFile(path.join(directory, "mihomo.yaml"), profile(id));
-    await fs.writeFile(path.join(directory, "mihomo-smart.yaml"), profile(id, "mihomo-smart"));
-    await fs.writeFile(path.join(directory, "stash.yaml"), profile(id, "stash"));
-    const mihomo = spyOn(MihomoBuilder.prototype, "build").mockImplementation(function (
-      this: MihomoBuilder,
-    ) {
-      return Promise.resolve(artifact(this.target));
-    });
-    const stash = spyOn(StashBuilder.prototype, "build").mockResolvedValue(artifact("stash"));
+    await fs.writeFile(
+      path.join(directory, "mihomo-smart.yaml"),
+      profile(id, "mihomo-smart"),
+    );
+    await fs.writeFile(
+      path.join(directory, "stash.yaml"),
+      profile(id, "stash"),
+    );
+    const mihomo = spyOn(MihomoBuilder.prototype, "build").mockImplementation(
+      function (this: MihomoBuilder) {
+        return Promise.resolve(artifact(this.target));
+      },
+    );
+    const stash = spyOn(StashBuilder.prototype, "build").mockResolvedValue(
+      artifact("stash"),
+    );
     const requests: Request[] = [];
-    mockFetch(async (input, init) => {
+    mockFetch((request) => {
       expect(mihomo).toHaveBeenCalledTimes(2);
       expect(stash).toHaveBeenCalledTimes(1);
-      requests.push(new Request(input, init));
+      requests.push(request);
       return new Response(null, { status: 204 });
     });
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).resolves.toBe(3);
     expect(mihomo).toHaveBeenCalledTimes(2);
     expect(stash).toHaveBeenCalledTimes(1);
@@ -283,15 +296,15 @@ describe("publishProfiles", () => {
     const directory = await makeDirectory();
     const file = path.join(directory, "mihomo-smart.yaml");
     await fs.writeFile(file, profile("0123456789ABCDEFGHJK", "mihomo-smart"));
-    const mihomo = spyOn(MihomoBuilder.prototype, "build").mockImplementation(function (
-      this: MihomoBuilder,
-    ) {
-      return Promise.resolve(artifact(this.target));
-    });
+    const mihomo = spyOn(MihomoBuilder.prototype, "build").mockImplementation(
+      function (this: MihomoBuilder) {
+        return Promise.resolve(artifact(this.target));
+      },
+    );
     const stash = spyOn(StashBuilder.prototype, "build");
     const requests: Request[] = [];
-    mockFetch(async (input, init) => {
-      requests.push(new Request(input, init));
+    mockFetch((request) => {
+      requests.push(request);
       return new Response(null, { status: 204 });
     });
 
@@ -301,7 +314,9 @@ describe("publishProfiles", () => {
     expect(mihomo).toHaveBeenCalledTimes(1);
     expect(stash).not.toHaveBeenCalled();
     expect(requests).toHaveLength(1);
-    expect(await requests[0]!.json()).toEqual({ "mihomo-smart": artifact("mihomo-smart") });
+    expect(await requests[0]!.json()).toEqual({
+      "mihomo-smart": artifact("mihomo-smart"),
+    });
   });
 
   test("validates both Mihomo targets with mihomo before uploading distinct artifacts", async () => {
@@ -320,40 +335,58 @@ describe("publishProfiles", () => {
       YAML.stringify({
         "__sub-store": { id, target: "mihomo-smart" },
         "lgbm-auto-update": false,
-        "proxy-groups": [{ name: "Smart", type: "smart", proxies: ["DIRECT"], uselightgbm: false }],
+        "proxy-groups": [
+          {
+            name: "Smart",
+            type: "smart",
+            proxies: ["DIRECT"],
+            uselightgbm: false,
+          },
+        ],
         rules: ["MATCH,Smart"],
       }),
     );
     const requests: Request[] = [];
-    mockFetch(async (input, init) => {
-      const configs = (await fs.readFile(path.join(bin, "validated-paths"), "utf8"))
+    mockFetch(async (request) => {
+      const configs = (
+        await fs.readFile(path.join(bin, "validated-paths"), "utf8")
+      )
         .trim()
         .split("\n");
       expect(configs).toHaveLength(2);
       for (const config of configs) {
         expect(await fs.exists(path.dirname(config))).toBe(false);
       }
-      requests.push(new Request(input, init));
+      requests.push(request);
       return new Response(null, { status: 204 });
     });
     const previousPath = process.env.PATH;
     try {
       process.env.PATH = bin;
       await expect(
-        publishProfiles(directory, { url: "https://example.test", token: "token" }),
+        publishProfiles(directory, {
+          url: "https://example.test",
+          token: "token",
+        }),
       ).resolves.toBe(2);
     } finally {
       process.env.PATH = previousPath;
     }
     expect(requests).toHaveLength(1);
-    const artifacts = (await requests[0]!.json()) as Record<string, Artifact>;
-    expect(artifacts).toEqual({
-      mihomo: { body: expect.any(String), metadata: { headers: {} } },
-      "mihomo-smart": { body: expect.any(String), metadata: { headers: {} } },
-    });
+    const artifacts = ARTIFACT_UPLOAD_SCHEMA.parse(await requests[0]!.json());
+    expect(Object.keys(artifacts).sort()).toEqual(["mihomo", "mihomo-smart"]);
+    expect(artifacts.mihomo?.metadata.headers).toEqual({});
+    expect(artifacts["mihomo-smart"]?.metadata.headers).toEqual({});
     expect(YAML.parse(artifacts["mihomo-smart"]!.body)).toMatchObject({
       "lgbm-auto-update": false,
-      "proxy-groups": [{ name: "Smart", type: "smart", proxies: ["DIRECT"], uselightgbm: false }],
+      "proxy-groups": [
+        {
+          name: "Smart",
+          type: "smart",
+          proxies: ["DIRECT"],
+          uselightgbm: false,
+        },
+      ],
     });
   });
 
@@ -364,22 +397,32 @@ describe("publishProfiles", () => {
       const subdirectory = path.join(directory, name);
       await fs.mkdir(subdirectory);
       for (const target of ["mihomo", "stash"] as const) {
-        await fs.writeFile(path.join(subdirectory, `${target}.yaml`), profile(ids[index]!, target));
+        await fs.writeFile(
+          path.join(subdirectory, `${target}.yaml`),
+          profile(ids[index]!, target),
+        );
       }
     }
-    const mihomo = spyOn(MihomoBuilder.prototype, "build").mockResolvedValue(artifact("mihomo"));
-    const stash = spyOn(StashBuilder.prototype, "build").mockResolvedValue(artifact("stash"));
+    const mihomo = spyOn(MihomoBuilder.prototype, "build").mockResolvedValue(
+      artifact("mihomo"),
+    );
+    const stash = spyOn(StashBuilder.prototype, "build").mockResolvedValue(
+      artifact("stash"),
+    );
     const requests: Request[] = [];
-    mockFetch(async (input, init) => {
+    mockFetch((request) => {
       // All four profiles must build before the first upload starts.
       expect(mihomo).toHaveBeenCalledTimes(2);
       expect(stash).toHaveBeenCalledTimes(2);
-      requests.push(new Request(input, init));
+      requests.push(request);
       return new Response(null, { status: 204 });
     });
 
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).resolves.toBe(4);
     expect(requests.map((request) => request.url)).toEqual(
       ids.map((id) => `https://example.test/api/profiles/${id}/artifacts`),
@@ -395,9 +438,14 @@ describe("publishProfiles", () => {
   test("validates nested malformed and duplicate profiles before any build or fetch", async () => {
     const directory = await makeDirectory();
     await fs.mkdir(path.join(directory, "a-valid"));
-    await fs.mkdir(path.join(directory, "z-invalid/deeper"), { recursive: true });
+    await fs.mkdir(path.join(directory, "z-invalid/deeper"), {
+      recursive: true,
+    });
     const id = "0123456789ABCDEFGHJK";
-    await fs.writeFile(path.join(directory, "a-valid/profile.yaml"), profile(id));
+    await fs.writeFile(
+      path.join(directory, "a-valid/profile.yaml"),
+      profile(id),
+    );
     const invalid = path.join(directory, "z-invalid/deeper/profile.yaml");
     const mihomo = spyOn(MihomoBuilder.prototype, "build");
     const stash = spyOn(StashBuilder.prototype, "build");
@@ -410,7 +458,10 @@ describe("publishProfiles", () => {
     ]) {
       await fs.writeFile(invalid, content);
       await expect(
-        publishProfiles(directory, { url: "https://example.test", token: "token" }),
+        publishProfiles(directory, {
+          url: "https://example.test",
+          token: "token",
+        }),
       ).rejects.toThrow();
       expect(mihomo).not.toHaveBeenCalled();
       expect(stash).not.toHaveBeenCalled();
@@ -427,11 +478,14 @@ describe("publishProfiles", () => {
     );
     spyOn(StashBuilder.prototype, "build").mockResolvedValue(artifact("stash"));
     const requests: Request[] = [];
-    mockFetch(async (input, init) => {
-      requests.push(new Request(input, init));
+    mockFetch((request) => {
+      requests.push(request);
       return new Response(null, { status: 204 });
     });
-    await publishProfiles(file, { url: "https://example.test", token: "token" });
+    await publishProfiles(file, {
+      url: "https://example.test",
+      token: "token",
+    });
     expect(mihomo).not.toHaveBeenCalled();
     expect((await requests[0]!.json()) as Record<string, unknown>).toEqual({
       stash: artifact("stash"),
@@ -440,19 +494,34 @@ describe("publishProfiles", () => {
 
   test("sorts directory YAML files, ignores dotfiles and non-YAML files, and handles spaces", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "z profile.yaml"), profile("0123456789ABCDEFGHJK"));
-    await fs.writeFile(path.join(directory, "a profile.yaml"), profile("0123456789ABCDEFGHJM"));
-    await fs.writeFile(path.join(directory, ".hidden.yaml"), profile("0123456789ABCDEFGHJM"));
-    await fs.writeFile(path.join(directory, "ignored.txt"), profile("0123456789ABCDEFGHJN"));
+    await fs.writeFile(
+      path.join(directory, "z profile.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
+    await fs.writeFile(
+      path.join(directory, "a profile.yaml"),
+      profile("0123456789ABCDEFGHJM"),
+    );
+    await fs.writeFile(
+      path.join(directory, ".hidden.yaml"),
+      profile("0123456789ABCDEFGHJM"),
+    );
+    await fs.writeFile(
+      path.join(directory, "ignored.txt"),
+      profile("0123456789ABCDEFGHJN"),
+    );
     stubBuilders();
     const urls: string[] = [];
-    mockFetch(async (input) => {
-      urls.push(String(input));
+    mockFetch((request) => {
+      urls.push(request.url);
       return new Response(null, { status: 204 });
     });
 
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).resolves.toBe(2);
     expect(urls).toEqual([
       "https://example.test/api/profiles/0123456789ABCDEFGHJM/artifacts",
@@ -469,19 +538,34 @@ describe("publishProfiles", () => {
     expect(emptyFetch).not.toHaveBeenCalled();
 
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "bad.yaml"), "id: bad\nproviders: []\n");
+    await fs.writeFile(
+      path.join(directory, "bad.yaml"),
+      "id: bad\nproviders: []\n",
+    );
     const invalidFetch = spyOn(globalThis, "fetch");
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).rejects.toThrow();
     expect(invalidFetch).not.toHaveBeenCalled();
     await fs.rm(path.join(directory, "bad.yaml"));
-    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK"));
-    await fs.writeFile(path.join(directory, "two.yaml"), profile("0123456789ABCDEFGHJK"));
+    await fs.writeFile(
+      path.join(directory, "one.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
+    await fs.writeFile(
+      path.join(directory, "two.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
     const duplicateFetch = spyOn(globalThis, "fetch");
     const duplicateBuild = spyOn(MihomoBuilder.prototype, "build");
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).rejects.toThrow();
     expect(duplicateFetch).not.toHaveBeenCalled();
     expect(duplicateBuild).not.toHaveBeenCalled();
@@ -492,11 +576,20 @@ describe("publishProfiles", () => {
     const file = path.join(directory, "profile.yaml");
     const builder = spyOn(StashBuilder.prototype, "build");
     const fetch = spyOn(globalThis, "fetch");
-    for (const metadata of [undefined, { id: "0123456789ABCDEFGHJK" }, { target: "stash" }]) {
-      await fs.writeFile(file, YAML.stringify({ "__sub-store": metadata, proxies: [] }));
+    for (const metadata of [
+      undefined,
+      { id: "0123456789ABCDEFGHJK" },
+      { target: "stash" },
+    ]) {
+      await fs.writeFile(
+        file,
+        YAML.stringify({ "__sub-store": metadata, proxies: [] }),
+      );
       await expect(
         publishProfiles(file, { url: "https://example.test", token: "token" }),
-      ).rejects.toThrow("Publishing requires __sub-store.id and __sub-store.target");
+      ).rejects.toThrow(
+        "Publishing requires __sub-store.id and __sub-store.target",
+      );
     }
     expect(builder).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
@@ -504,7 +597,10 @@ describe("publishProfiles", () => {
 
   test("validates all private publishing metadata before building or fetching", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "a-valid.yaml"), profile("0123456789ABCDEFGHJK"));
+    await fs.writeFile(
+      path.join(directory, "a-valid.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
     const mihomo = spyOn(MihomoBuilder.prototype, "build");
     const stash = spyOn(StashBuilder.prototype, "build");
     const fetch = spyOn(globalThis, "fetch");
@@ -519,7 +615,10 @@ describe("publishProfiles", () => {
         YAML.stringify({ "__sub-store": metadata }),
       );
       await expect(
-        publishProfiles(directory, { url: "https://example.test", token: "token" }),
+        publishProfiles(directory, {
+          url: "https://example.test",
+          token: "token",
+        }),
       ).rejects.toThrow();
     }
     expect(mihomo).not.toHaveBeenCalled();
@@ -529,15 +628,24 @@ describe("publishProfiles", () => {
 
   test("does not upload if a later build fails", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK"));
-    await fs.writeFile(path.join(directory, "two.yaml"), profile("0123456789ABCDEFGHJM"));
+    await fs.writeFile(
+      path.join(directory, "one.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
+    await fs.writeFile(
+      path.join(directory, "two.yaml"),
+      profile("0123456789ABCDEFGHJM"),
+    );
     spyOn(MihomoBuilder.prototype, "build")
       .mockResolvedValueOnce(artifact("one"))
       .mockRejectedValueOnce(new Error("private build diagnostics"));
     spyOn(StashBuilder.prototype, "build").mockResolvedValue(artifact("stash"));
     const fetch = spyOn(globalThis, "fetch");
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).rejects.toThrow(
       "Profile 2 of 2 (mihomo) failed to build. Unexpected error. Details withheld to protect credentials.",
     );
@@ -551,7 +659,9 @@ describe("publishProfiles", () => {
     const oldDate = "Thu, 29 Feb 2024 12:00:00 GMT";
     await fs.writeFile(
       path.join(directory, "profile.yaml"),
-      profile("0123456789ABCDEFGHJK", "stash", { Cached: { type: "http", url: upstream } }),
+      profile("0123456789ABCDEFGHJK", "stash", {
+        Cached: { type: "http", url: upstream },
+      }),
     );
 
     const upstreamState = { available: true };
@@ -559,85 +669,119 @@ describe("publishProfiles", () => {
     const cachedFetcher = new Fetcher(
       ky.create({
         retry: 0,
-        fetch: async (): Promise<Response> => {
+        fetch: () => {
           upstreamRequests += 1;
-          if (!upstreamState.available) throw new TypeError("offline");
-          return new Response(
-            YAML.stringify({ proxies: [{ name: "Cached proxy", type: "direct" }] }),
-            { headers: { Date: oldDate } },
+          if (!upstreamState.available)
+            return Promise.reject(new TypeError("offline"));
+          return Promise.resolve(
+            new Response(
+              YAML.stringify({
+                proxies: [{ name: "Cached proxy", type: "direct" }],
+              }),
+              { headers: { Date: oldDate } },
+            ),
           );
         },
       }),
       cacheDirectory,
     );
-    spyOn(fetcher, "fetch").mockImplementation(cachedFetcher.fetch.bind(cachedFetcher));
+    spyOn(fetcher, "fetch").mockImplementation(
+      cachedFetcher.fetch.bind(cachedFetcher),
+    );
     await fetcher.fetch(upstream, { headers: { "User-Agent": "clash.meta" } });
     const [cacheFile] = await fs.readdir(cacheDirectory);
     expect(cacheFile).toBeDefined();
     const cachePath = path.join(cacheDirectory, cacheFile!);
-    const cached = JSON.parse(await fs.readFile(cachePath, "utf-8")) as { storedAt: number };
+    const cached = JSON.parse(await fs.readFile(cachePath, "utf-8")) as {
+      storedAt: number;
+    };
     cached.storedAt = 0;
     await fs.writeFile(cachePath, JSON.stringify(cached));
     const cacheBeforePublish = await fs.readFile(cachePath, "utf-8");
     upstreamState.available = false;
 
     const uploads: Record<string, unknown>[] = [];
-    mockFetch(async (input, init) => {
-      const request = new Request(input, init);
+    mockFetch(async (request) => {
       uploads.push((await request.json()) as Record<string, unknown>);
       return new Response(null, { status: 204 });
     });
 
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).resolves.toBe(1);
 
     expect(upstreamRequests).toBe(2);
     expect(uploads).toHaveLength(1);
     const artifacts = uploads[0]!;
     for (const format of ["stash"]) {
-      expect((artifacts[format] as { body: string }).body).toContain("[Cached] ⚠️ 📥 2024-02-29");
+      expect((artifacts[format] as { body: string }).body).toContain(
+        "[Cached] ⚠️ 📥 2024-02-29",
+      );
     }
     expect(await fs.readFile(cachePath, "utf-8")).toBe(cacheBeforePublish);
   });
 
   test("propagates HTTP failure without uploading another profile", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK"));
-    await fs.writeFile(path.join(directory, "two.yaml"), profile("0123456789ABCDEFGHJM"));
+    await fs.writeFile(
+      path.join(directory, "one.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
+    await fs.writeFile(
+      path.join(directory, "two.yaml"),
+      profile("0123456789ABCDEFGHJM"),
+    );
     stubBuilders();
     let calls = 0;
-    mockFetch(async () => {
+    mockFetch(() => {
       calls += 1;
       return new Response("private server response", { status: 500 });
     });
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).rejects.toThrow("Upload 1 of 2 (mihomo) failed (HTTP 500)");
     expect(calls).toBe(1);
   });
 
   test("uses redirect error mode", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK"));
+    await fs.writeFile(
+      path.join(directory, "one.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
     stubBuilders();
-    let requestInit: RequestInit | undefined;
-    mockFetch(async (_input, init) => {
-      requestInit = init;
+    let redirect: Request["redirect"] | undefined;
+    mockFetch((request) => {
+      redirect = request.redirect;
       return new Response(null, { status: 204 });
     });
-    await publishProfiles(directory, { url: "https://example.test", token: "token" });
-    expect(requestInit?.redirect).toBe("error");
+    await publishProfiles(directory, {
+      url: "https://example.test",
+      token: "token",
+    });
+    expect(redirect).toBe("error");
   });
 
   test("identifies the failed upload without exposing a redirect URL or the profile ID", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK", "stash"));
-    await fs.writeFile(path.join(directory, "two.yaml"), profile("0123456789ABCDEFGHJM", "stash"));
+    await fs.writeFile(
+      path.join(directory, "one.yaml"),
+      profile("0123456789ABCDEFGHJK", "stash"),
+    );
+    await fs.writeFile(
+      path.join(directory, "two.yaml"),
+      profile("0123456789ABCDEFGHJM", "stash"),
+    );
     let calls = 0;
-    mockFetch(async (input) => {
+    mockFetch((request) => {
       if (++calls === 1) return new Response(null, { status: 204 });
-      throw Object.assign(new TypeError(`Redirect fetching ${String(input)}`), {
+      throw Object.assign(new TypeError(`Redirect fetching ${request.url}`), {
         code: "UnexpectedRedirect",
       });
     });
@@ -645,17 +789,25 @@ describe("publishProfiles", () => {
       url: "https://example.test",
       token: "token",
     }).catch((error: unknown) => error);
-    expect(String(failure)).toMatch(/Upload 2 of 2.*Redirect refused.*publish\.base-url/);
+    expect(String(failure)).toMatch(
+      /Upload 2 of 2.*Redirect refused.*publish\.base-url/,
+    );
     expect(String(failure)).not.toContain("0123456789ABCDEFGHJM");
     expect(String(failure)).not.toContain("example.test");
   });
 
   test("rejects missing token and insecure non-local URLs before upload", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK"));
+    await fs.writeFile(
+      path.join(directory, "one.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
     const fetch = spyOn(globalThis, "fetch");
     await expect(
-      publishProfiles(directory, { url: "http://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "http://example.test",
+        token: "token",
+      }),
     ).rejects.toThrow();
     await expect(
       publishProfiles(directory, { url: "https://example.test", token: " " }),
@@ -665,14 +817,20 @@ describe("publishProfiles", () => {
 
   test("rejects oversized artifacts before upload", async () => {
     const directory = await makeDirectory();
-    await fs.writeFile(path.join(directory, "one.yaml"), profile("0123456789ABCDEFGHJK"));
+    await fs.writeFile(
+      path.join(directory, "one.yaml"),
+      profile("0123456789ABCDEFGHJK"),
+    );
     spyOn(MihomoBuilder.prototype, "build").mockResolvedValue(
       artifact("x".repeat(11 * 1024 * 1024)),
     );
     spyOn(StashBuilder.prototype, "build").mockResolvedValue(artifact("stash"));
     const fetch = spyOn(globalThis, "fetch");
     await expect(
-      publishProfiles(directory, { url: "https://example.test", token: "token" }),
+      publishProfiles(directory, {
+        url: "https://example.test",
+        token: "token",
+      }),
     ).rejects.toThrow("Upload 1 of 1 (mihomo) exceeds the 10 MiB upload limit");
     expect(fetch).not.toHaveBeenCalled();
   });

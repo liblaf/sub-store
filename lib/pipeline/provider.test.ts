@@ -6,7 +6,8 @@ import type { NativeProxy } from "../core/template";
 import { prepareProviderProxies } from "./provider";
 
 const base: ProviderOptions = { url: "https://example.invalid/subscription" };
-const wrap = (proxy: NativeProxy) => createProxyWrapper({ name: proxy.name, wrapped: proxy });
+const wrap = (proxy: NativeProxy) =>
+  createProxyWrapper({ name: proxy.name, wrapped: proxy });
 
 describe("prepareProviderProxies", () => {
   test("applies true and false overrides while retaining native protocol settings", () => {
@@ -28,7 +29,10 @@ describe("prepareProviderProxies", () => {
         ...base,
         override: { "skip-cert-verify": skipCertVerify },
       });
-      expect(result[0]!.wrapped).toEqual({ ...upstream, "skip-cert-verify": skipCertVerify });
+      expect(result[0]!.wrapped).toEqual({
+        ...upstream,
+        "skip-cert-verify": skipCertVerify,
+      });
     }
   });
 
@@ -38,9 +42,11 @@ describe("prepareProviderProxies", () => {
       { name: "Skipped", type: "vmess", "skip-cert-verify": true },
       { name: "Default", type: "ss" },
     ];
-    expect(prepareProviderProxies(upstream.map(wrap), base).map(({ wrapped }) => wrapped)).toEqual(
-      upstream,
-    );
+    expect(
+      prepareProviderProxies(upstream.map(wrap), base).map(
+        ({ wrapped }) => wrapped,
+      ),
+    ).toEqual(upstream);
   });
 
   test("keeps shared fetched records unchanged across provider and profile overrides", () => {
@@ -63,12 +69,22 @@ describe("prepareProviderProxies", () => {
     });
     const unmodified = prepareProviderProxies(proxies, base);
 
-    expect(first.map(({ name }) => name)).toEqual(["First Relay", "First Exit"]);
+    expect(first.map(({ name }) => name)).toEqual([
+      "First Relay",
+      "First Exit",
+    ]);
     expect(first[1]!.wrapped["dialer-proxy"]).toBe("First Relay");
-    expect(first.every(({ wrapped }) => wrapped["skip-cert-verify"] === false)).toBe(true);
-    expect(second.map(({ name }) => name)).toEqual(["Second Relay", "Second Exit"]);
+    expect(
+      first.every(({ wrapped }) => wrapped["skip-cert-verify"] === false),
+    ).toBe(true);
+    expect(second.map(({ name }) => name)).toEqual([
+      "Second Relay",
+      "Second Exit",
+    ]);
     expect(second[1]!.wrapped["dialer-proxy"]).toBe("Second Relay");
-    expect(second.every(({ wrapped }) => wrapped["skip-cert-verify"] === true)).toBe(true);
+    expect(
+      second.every(({ wrapped }) => wrapped["skip-cert-verify"] === true),
+    ).toBe(true);
     expect(unmodified).toEqual(original);
     expect(proxies).toEqual(original);
     expect(first[0]).not.toBe(proxies[0]);
@@ -79,7 +95,11 @@ describe("prepareProviderProxies", () => {
     const result = prepareProviderProxies(
       [
         wrap({ name: "pre alpha1 end", type: "trojan" }),
-        wrap({ name: "pre beta2 end", type: "trojan", "dialer-proxy": "pre alpha1 end" }),
+        wrap({
+          name: "pre beta2 end",
+          type: "trojan",
+          "dialer-proxy": "pre alpha1 end",
+        }),
         wrap({ name: "pre Dropped end", type: "trojan" }),
         wrap({ name: "pre Excluded end", type: "ss" }),
       ],
@@ -112,11 +132,22 @@ describe("prepareProviderProxies", () => {
       [
         wrap({ name: "Relay", type: "direct" }),
         wrap({ name: "Exit", type: "trojan", "dialer-proxy": "Relay" }),
-        wrap({ name: "External", type: "trojan", "dialer-proxy": "Static Group" }),
+        wrap({
+          name: "External",
+          type: "trojan",
+          "dialer-proxy": "Static Group",
+        }),
       ],
-      { ...base, override: { "additional-prefix": "Demo " }, "exclude-filter": "Relay$" },
+      {
+        ...base,
+        override: { "additional-prefix": "Demo " },
+        "exclude-filter": "Relay$",
+      },
     );
-    expect(result.map(({ name }) => name)).toEqual(["Demo Exit", "Demo External"]);
+    expect(result.map(({ name }) => name)).toEqual([
+      "Demo Exit",
+      "Demo External",
+    ]);
     expect(result[0]!.wrapped["dialer-proxy"]).toBe("Demo Relay");
     expect(result[1]!.wrapped["dialer-proxy"]).toBe("Static Group");
   });

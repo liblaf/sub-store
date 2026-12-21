@@ -3,7 +3,9 @@ import type { Context } from "hono";
 import { PROFILE_ID_SCHEMA, PROFILE_TARGET_SCHEMA } from "@/lib/core/profile";
 import { ARTIFACT_UPLOAD_SCHEMA } from "@/lib/publish/schema";
 
-export async function uploadArtifacts(c: Context<{ Bindings: Env }>): Promise<Response> {
+export async function uploadArtifacts(
+  c: Context<{ Bindings: Env }>,
+): Promise<Response> {
   const { id } = c.req.param();
   if (!id || !PROFILE_ID_SCHEMA.safeParse(id).success) return c.notFound();
 

@@ -6,12 +6,18 @@ import { writePrivateArtifact } from "@/lib/core/write-private-artifact";
 import { describeError, withContext } from "@/lib/diagnostics";
 import { buildProfile } from "@/lib/formats/build";
 
-export const build: Command = new Command("build").description("Build subscription artifacts");
+export const build: Command = new Command("build").description(
+  "Build subscription artifacts",
+);
 
 for (const target of PROFILE_TARGET_SCHEMA.options) {
   const command = new Command(target)
     .argument("<profile>", "native YAML profile")
-    .option("-o, --output <file>", "output artifact", `artifacts/${target}.yaml`)
+    .option(
+      "-o, --output <file>",
+      "output artifact",
+      `artifacts/${target}.yaml`,
+    )
     .action(async (file: string, options): Promise<void> => {
       try {
         const artifact = await buildProfile(await loadProfile(file), target);
@@ -19,7 +25,9 @@ for (const target of PROFILE_TARGET_SCHEMA.options) {
           writePrivateArtifact(options.output, artifact),
         );
       } catch (error) {
-        command.error(`Failed to build ${target} configuration. ${describeError(error)}`);
+        command.error(
+          `Failed to build ${target} configuration. ${describeError(error)}`,
+        );
       }
     });
   build.addCommand(command);

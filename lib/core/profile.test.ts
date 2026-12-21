@@ -9,13 +9,22 @@ import { PROVIDER_SCHEMA } from "./provider";
 const id = "0123456789ABCDEFGHJK";
 
 test("validates private metadata and canonicalizes the earlier metadata alias", () => {
-  const canonical = PROFILE_SCHEMA.parse({ "__sub-store": { id, target: "stash" } });
+  const canonical = PROFILE_SCHEMA.parse({
+    "__sub-store": { id, target: "stash" },
+  });
   expect(canonical["__sub-store"]).toEqual({ id, target: "stash" });
-  expect(PROFILE_SCHEMA.parse({ "sub-store": { id, target: "stash" } })).toEqual(canonical);
   expect(
-    PROFILE_SCHEMA.safeParse({ "__sub-store": { id: "invalid", target: "stash" } }).success,
+    PROFILE_SCHEMA.parse({ "sub-store": { id, target: "stash" } }),
+  ).toEqual(canonical);
+  expect(
+    PROFILE_SCHEMA.safeParse({
+      "__sub-store": { id: "invalid", target: "stash" },
+    }).success,
   ).toBe(false);
-  expect(PROFILE_SCHEMA.safeParse({ "__sub-store": { id, target: "other" } }).success).toBe(false);
+  expect(
+    PROFILE_SCHEMA.safeParse({ "__sub-store": { id, target: "other" } })
+      .success,
+  ).toBe(false);
   expect(
     PROFILE_SCHEMA.safeParse({
       "__sub-store": { target: "stash" },
@@ -30,7 +39,9 @@ test("validates subscription names, refresh hours, and homepage URLs", () => {
     "update-interval": 24,
     "web-page-url": "https://example.test/account",
   };
-  expect(PROFILE_SCHEMA.parse({ "__sub-store": metadata })["__sub-store"]).toEqual(metadata);
+  expect(
+    PROFILE_SCHEMA.parse({ "__sub-store": metadata })["__sub-store"],
+  ).toEqual(metadata);
   for (const invalid of [
     { name: "   " },
     { "update-interval": 0 },
@@ -40,7 +51,9 @@ test("validates subscription names, refresh hours, and homepage URLs", () => {
     { "web-page-url": "not a URL" },
     { "web-page-url": "javascript:alert(1)" },
   ]) {
-    expect(PROFILE_SCHEMA.safeParse({ "__sub-store": invalid }).success).toBe(false);
+    expect(PROFILE_SCHEMA.safeParse({ "__sub-store": invalid }).success).toBe(
+      false,
+    );
   }
 });
 
@@ -56,7 +69,10 @@ test("provider options use the same private namespace and reject ambiguous alias
   });
   expect(canonical["__sub-store"]).toEqual(options);
   expect(
-    PROVIDER_SCHEMA.parse({ url: "https://example.invalid/sub", "sub-store": options }),
+    PROVIDER_SCHEMA.parse({
+      url: "https://example.invalid/sub",
+      "sub-store": options,
+    }),
   ).toEqual(canonical);
   expect(
     PROVIDER_SCHEMA.safeParse({
@@ -93,7 +109,9 @@ test("Mihomo variants reject each other's target before fetching providers", asy
     const builder = new MihomoBuilder({
       target,
       profile: PROFILE_SCHEMA.parse({
-        "__sub-store": { target: target === "mihomo" ? "mihomo-smart" : "mihomo" },
+        "__sub-store": {
+          target: target === "mihomo" ? "mihomo-smart" : "mihomo",
+        },
         "proxy-providers": { Example: { url: "https://example.invalid/sub" } },
       }),
     });

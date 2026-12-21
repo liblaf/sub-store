@@ -9,7 +9,10 @@ export function prepareProviderProxies<T extends NativeProxy>(
   proxies: readonly ProxyWrapper<T>[],
   provider: ProviderOptions,
 ): ProxyWrapper<T>[] {
-  const prepared = proxies.map((proxy) => ({ ...proxy, wrapped: { ...proxy.wrapped } }));
+  const prepared = proxies.map((proxy) => ({
+    ...proxy,
+    wrapped: { ...proxy.wrapped },
+  }));
   const sourceNames = prepared.map((proxy) => proxy.name);
   normalizeProviderProxies(prepared, provider);
   const names = new Map(
@@ -25,7 +28,8 @@ export function prepareProviderProxies<T extends NativeProxy>(
       proxy.wrapped = { ...proxy.wrapped, "skip-cert-verify": skipCertVerify };
     }
   }
-  const include = provider.filter === undefined ? undefined : compilePattern(provider.filter);
+  const include =
+    provider.filter === undefined ? undefined : compilePattern(provider.filter);
   const exclude =
     provider["exclude-filter"] === undefined
       ? undefined

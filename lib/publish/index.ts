@@ -14,10 +14,18 @@ export type PublishOptions = {
 
 export function publishOrigin(value: string): URL {
   const baseUrl = URL.parse(value);
-  if (!baseUrl) throw new DiagnosticError("Invalid publish.base-url. Expected an HTTPS origin.");
+  if (!baseUrl)
+    throw new DiagnosticError(
+      "Invalid publish.base-url. Expected an HTTPS origin.",
+    );
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(baseUrl.hostname);
-  if (baseUrl.protocol !== "https:" && !(local && baseUrl.protocol === "http:")) {
-    throw new DiagnosticError("publish.base-url must use HTTPS (HTTP is allowed for localhost).");
+  if (
+    baseUrl.protocol !== "https:" &&
+    !(local && baseUrl.protocol === "http:")
+  ) {
+    throw new DiagnosticError(
+      "publish.base-url must use HTTPS (HTTP is allowed for localhost).",
+    );
   }
   if (
     baseUrl.username ||
@@ -34,16 +42,29 @@ export function publishOrigin(value: string): URL {
 }
 
 /** Build every profile before uploading any of its artifacts to the Worker. */
-export async function publishProfiles(inputPath: string, options: PublishOptions): Promise<number> {
+export async function publishProfiles(
+  inputPath: string,
+  options: PublishOptions,
+): Promise<number> {
   const baseUrl = publishOrigin(options.url);
-  if (!options.token.trim()) throw new DiagnosticError("publish.token is required.");
+  if (!options.token.trim())
+    throw new DiagnosticError("publish.token is required.");
 
-  const files = await withContext("Profile discovery failed.", () => discoverProfiles(inputPath));
-  const profiles: { profile: Profile; id: string; target: ProfileTarget; label: string }[] = [];
+  const files = await withContext("Profile discovery failed.", () =>
+    discoverProfiles(inputPath),
+  );
+  const profiles: {
+    profile: Profile;
+    id: string;
+    target: ProfileTarget;
+    label: string;
+  }[] = [];
   const pairs = new Map<string, number>();
   for (const [index, file] of files.entries()) {
     const label = `Profile ${index + 1} of ${files.length}`;
-    const profile = await withContext(`${label} could not be loaded.`, () => loadProfile(file));
+    const profile = await withContext(`${label} could not be loaded.`, () =>
+      loadProfile(file),
+    );
     const { id, target } = profile["__sub-store"] ?? {};
     if (!id || !target)
       throw new DiagnosticError(
@@ -62,15 +83,18 @@ export async function publishProfiles(inputPath: string, options: PublishOptions
   const artifacts = new Map<string, ArtifactUpload>();
   for (const { profile, id, target, label } of profiles) {
     const group = artifacts.get(id) ?? {};
-    group[target] = await withContext(`${label} (${target}) failed to build.`, () =>
-      buildProfile(profile, target),
+    group[target] = await withContext(
+      `${label} (${target}) failed to build.`,
+      () => buildProfile(profile, target),
     );
     artifacts.set(id, group);
   }
   const uploads: { id: string; body: string; label: string }[] = [];
   for (const [id, group] of artifacts) {
     const label = `Upload ${uploads.length + 1} of ${artifacts.size} (${Object.keys(group).join(", ")})`;
-    const body = JSON.stringify(parseSchema(ARTIFACT_UPLOAD_SCHEMA, group, label));
+    const body = JSON.stringify(
+      parseSchema(ARTIFACT_UPLOAD_SCHEMA, group, label),
+    );
     if (new TextEncoder().encode(body).byteLength > MAX_UPLOAD_BYTES) {
       throw new DiagnosticError(`${label} exceeds the 10 MiB upload limit.`);
     }

@@ -9,7 +9,9 @@ import { DiagnosticError } from "@/lib/diagnostics";
 const directories: string[] = [];
 
 async function temporaryConfig(source?: string): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sub-store-config-test-"));
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "sub-store-config-test-"),
+  );
   directories.push(directory);
   const configPath = path.join(directory, "config.toml");
   if (source !== undefined) await fs.writeFile(configPath, source);
@@ -18,12 +20,16 @@ async function temporaryConfig(source?: string): Promise<string> {
 
 afterEach(async (): Promise<void> => {
   await Promise.all(
-    directories.splice(0).map((directory) => fs.rm(directory, { recursive: true })),
+    directories
+      .splice(0)
+      .map((directory) => fs.rm(directory, { recursive: true })),
   );
 });
 
 test("publish settings load the publish table and retain the default service origin", async (): Promise<void> => {
-  const configPath = await temporaryConfig('[publish]\ntoken = " config-token "\n');
+  const configPath = await temporaryConfig(
+    '[publish]\ntoken = " config-token "\n',
+  );
   expect(await resolvePublishConfig({ configPath, env: {} })).toEqual({
     token: "config-token",
     url: "https://subs.liblaf.me",
@@ -38,7 +44,9 @@ test("publish settings discover the config under the injected XDG config directo
     path.join(configHome, "sub-store", "config.toml"),
     '[publish]\ntoken = "xdg-token"\nbase-url = "https://config.example.test"\n',
   );
-  expect(await resolvePublishConfig({ env: { XDG_CONFIG_HOME: configHome } })).toEqual({
+  expect(
+    await resolvePublishConfig({ env: { XDG_CONFIG_HOME: configHome } }),
+  ).toEqual({
     token: "xdg-token",
     url: "https://config.example.test",
   });
@@ -66,7 +74,10 @@ test("missing default config fails even with environment credentials", async ():
   const configPath = await temporaryConfig();
   await expect(
     resolvePublishConfig({
-      env: { XDG_CONFIG_HOME: path.dirname(configPath), SUB_STORE_API_TOKEN: "environment-token" },
+      env: {
+        XDG_CONFIG_HOME: path.dirname(configPath),
+        SUB_STORE_API_TOKEN: "environment-token",
+      },
     }),
   ).rejects.toThrow("Failed to read configuration file");
 });
@@ -74,13 +85,18 @@ test("missing default config fails even with environment credentials", async ():
 test("an explicitly selected missing config fails even with an environment token", async (): Promise<void> => {
   const configPath = await temporaryConfig();
   await expect(
-    resolvePublishConfig({ configPath, env: { SUB_STORE_API_TOKEN: "environment-token" } }),
+    resolvePublishConfig({
+      configPath,
+      env: { SUB_STORE_API_TOKEN: "environment-token" },
+    }),
   ).rejects.toThrow("ENOENT");
 });
 
 test("identifies a missing publish token without suggesting environment credentials", async () => {
   const configPath = await temporaryConfig("[publish]\n");
-  await expect(resolvePublishConfig({ configPath })).rejects.toThrow("publish.token");
+  await expect(resolvePublishConfig({ configPath })).rejects.toThrow(
+    "publish.token",
+  );
 });
 
 for (const url of [
@@ -128,7 +144,9 @@ for (const [index, source] of [
       error = caught;
     }
     expect(error).toBeInstanceOf(DiagnosticError);
-    expect((error as Error).message).toMatch(/TOML configuration|publish\.base-url/);
+    expect((error as Error).message).toMatch(
+      /TOML configuration|publish\.base-url/,
+    );
     expect(String(error)).not.toContain("private-config-secret");
     if (source) expect(String(error)).not.toContain(source);
     expect((error as Error).cause).toBeUndefined();

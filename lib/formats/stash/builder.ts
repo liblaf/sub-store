@@ -7,15 +7,19 @@ import type { StashProxy } from "./schema";
 
 export class StashBuilder extends Builder<StashProxy> {
   public override readonly target = "stash";
-  protected override providerSchema = STASH_CONFIG_SCHEMA.pick({ proxies: true });
+  protected override providerSchema = STASH_CONFIG_SCHEMA.pick({
+    proxies: true,
+  });
 
-  public override async render(
+  public override render(
     providers: ReadonlyMap<string, ProxyWrapper<StashProxy>[]>,
     infoProxies: ProxyWrapper<StashProxy>[],
   ): Promise<string> {
-    return renderProfile({
+    return Promise.try(renderProfile, {
       profile: this.profile,
-      providers: new Map([...providers].map(([name, proxies]) => [name, unwrapProxies(proxies)])),
+      providers: new Map(
+        [...providers].map(([name, proxies]) => [name, unwrapProxies(proxies)]),
+      ),
       infoProxies: unwrapProxies(infoProxies),
       schema: STASH_CONFIG_SCHEMA,
     });

@@ -33,7 +33,10 @@ export class Fetcher {
   private appOwnedDir: boolean;
   private dir: string;
   private ky: KyInstance;
-  private pending = new Map<ResponseValidator | undefined, Map<string, Promise<Response>>>();
+  private pending = new Map<
+    ResponseValidator | undefined,
+    Map<string, Promise<Response>>
+  >();
 
   constructor(
     kyInstance?: KyInstance,
@@ -88,7 +91,9 @@ export class Fetcher {
     }
     if (cached) {
       const age: number | undefined =
-        cached.storedAt === undefined ? undefined : Date.now() - cached.storedAt;
+        cached.storedAt === undefined
+          ? undefined
+          : Date.now() - cached.storedAt;
       if (age !== undefined && age >= 0 && age < CACHE_TTL_MS) {
         await this.validate(cached.response, validator);
         consola.success(`Cache hit: ${formatUrlForLog(url)}`);
@@ -117,7 +122,10 @@ export class Fetcher {
     return response;
   }
 
-  private async validate(response: Response, validator?: ResponseValidator): Promise<void> {
+  private async validate(
+    response: Response,
+    validator?: ResponseValidator,
+  ): Promise<void> {
     await validator?.(response.clone());
   }
 
@@ -132,7 +140,9 @@ export class Fetcher {
     }
     try {
       await handle.chmod(0o600);
-      const { body, init, storedAt } = JSON.parse(await handle.readFile("utf-8")) as CacheResponse;
+      const { body, init, storedAt } = JSON.parse(
+        await handle.readFile("utf-8"),
+      ) as CacheResponse;
       return { response: new Response(body, init), storedAt };
     } finally {
       await handle.close();
@@ -154,7 +164,10 @@ export class Fetcher {
     const normalized = headers
       ? { ...options, headers: [...normalizedHeaders.entries()].sort() }
       : options;
-    const serialized: string = JSON.stringify({ input: String(input), options: normalized });
+    const serialized: string = JSON.stringify({
+      input: String(input),
+      options: normalized,
+    });
     const hash: string = createHash("sha256").update(serialized).digest("hex");
     return `${hash}.json`;
   }
@@ -190,7 +203,10 @@ export class Fetcher {
 
 export const fetcher: Fetcher = new Fetcher();
 
-/** Whether a failed refresh caused this response to be served from an expired cache. */
+/**
+ * Whether a failed refresh caused this response to be served from an expired
+ * cache.
+ */
 export function isStaleResponse(response: Response): boolean {
   return staleResponses.has(response);
 }
@@ -212,7 +228,7 @@ function hasSafeLegacyHeaders(headers: Options["headers"]): boolean {
         typeof entry[1] === "string",
     );
   }
-  const prototype = Object.getPrototypeOf(headers);
+  const prototype: unknown = Object.getPrototypeOf(headers);
   return prototype === Object.prototype || prototype === null;
 }
 

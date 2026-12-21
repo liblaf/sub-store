@@ -18,9 +18,13 @@ const CONFIG_SCHEMA = z.strictObject({
 
 type ConfigEnvironment = Readonly<Record<string, string | undefined>>;
 
-export function subStoreConfigDir(env: ConfigEnvironment = process.env): string {
+export function subStoreConfigDir(
+  env: ConfigEnvironment = process.env,
+): string {
   const xdg = env.XDG_CONFIG_HOME;
-  return xdg && path.isAbsolute(xdg) ? path.join(xdg, "sub-store") : userConfigDir("sub-store");
+  return xdg && path.isAbsolute(xdg)
+    ? path.join(xdg, "sub-store")
+    : userConfigDir("sub-store");
 }
 
 /** Resolve upload settings without exposing configuration values in diagnostics. */
@@ -28,7 +32,8 @@ export async function resolvePublishConfig(
   options: { configPath?: string; env?: ConfigEnvironment } = {},
 ): Promise<PublishOptions> {
   const env = options.env ?? process.env;
-  const configPath = options.configPath ?? path.join(subStoreConfigDir(env), "config.toml");
+  const configPath =
+    options.configPath ?? path.join(subStoreConfigDir(env), "config.toml");
   const text = await withContext(
     "Failed to read configuration file. Check --config or config.toml.",
     () => fs.readFile(configPath, "utf8"),

@@ -1,7 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { fetcher } from "../utils";
-import { infoProxyNames, usageFromBwcounter, usageFromHeader, usageToHeader } from "./usage";
+import {
+  infoProxyNames,
+  usageFromBwcounter,
+  usageFromHeader,
+  usageToHeader,
+} from "./usage";
 import type { Usage } from "./usage";
 
 describe("Subscription-Userinfo", (): void => {
@@ -15,10 +20,12 @@ describe("Subscription-Userinfo", (): void => {
   });
 
   test("serializes headers in protocol order and maps bwcounter usage without expiry", (): void => {
-    expect(usageToHeader({ total: 3, upload: 1, expire: 4 })).toBe("upload=1; total=3; expire=4");
-    expect(usageToHeader({ source: "bwcounter", used: 1, total: 3, resetDay: 15 })).toBe(
-      "upload=0; download=1; total=3",
+    expect(usageToHeader({ total: 3, upload: 1, expire: 4 })).toBe(
+      "upload=1; total=3; expire=4",
     );
+    expect(
+      usageToHeader({ source: "bwcounter", used: 1, total: 3, resetDay: 15 }),
+    ).toBe("upload=0; download=1; total=3");
   });
 
   test("formats provider info without turning a bwcounter reset into expiry", (): void => {
@@ -29,7 +36,11 @@ describe("Subscription-Userinfo", (): void => {
         total: 200,
         resetDay: 15,
       }),
-    ).toEqual(["[Counter] 📊 100 B / 200 B (50%)", "[Counter] 🔁 15", "[Counter] 📥 2026-09-01"]);
+    ).toEqual([
+      "[Counter] 📊 100 B / 200 B (50%)",
+      "[Counter] 🔁 15",
+      "[Counter] 📥 2026-09-01",
+    ]);
   });
 
   test("omits missing usage fields but always includes the provider update", (): void => {
@@ -57,9 +68,11 @@ describe("Subscription-Userinfo", (): void => {
       "[Header] ⌛ 2027-01-01",
       "[Header] 📥 2026-09-01",
     ]);
-    expect(infoProxyNames("Unlimited", new Date("2026-09-01T12:00:00Z"), { expire: 0 })).toEqual([
-      "[Unlimited] 📥 2026-09-01",
-    ]);
+    expect(
+      infoProxyNames("Unlimited", new Date("2026-09-01T12:00:00Z"), {
+        expire: 0,
+      }),
+    ).toEqual(["[Unlimited] 📥 2026-09-01"]);
   });
 
   test.each([
@@ -86,9 +99,15 @@ describe("Subscription-Userinfo", (): void => {
   ] satisfies { label: string; usage: Usage; quota: string }[])(
     "marks all info nodes for $label",
     ({ usage, quota }): void => {
-      const names = infoProxyNames("Exhausted", new Date("2026-09-01T12:00:00Z"), usage);
+      const names = infoProxyNames(
+        "Exhausted",
+        new Date("2026-09-01T12:00:00Z"),
+        usage,
+      );
       expect(names[0]).toBe(`[Exhausted] 🔴 📊 ${quota}`);
-      expect(names.every((name) => name.startsWith("[Exhausted] 🔴 "))).toBe(true);
+      expect(names.every((name) => name.startsWith("[Exhausted] 🔴 "))).toBe(
+        true,
+      );
     },
   );
 
@@ -102,7 +121,11 @@ describe("Subscription-Userinfo", (): void => {
     "does not mark available, unknown, or unlimited quota: %j",
     (usage): void => {
       expect(
-        infoProxyNames("Available", new Date("2026-09-01T12:00:00Z"), usage).join(),
+        infoProxyNames(
+          "Available",
+          new Date("2026-09-01T12:00:00Z"),
+          usage,
+        ).join(),
       ).not.toContain("🔴");
     },
   );
@@ -120,44 +143,42 @@ describe("Subscription-Userinfo", (): void => {
       "[Both] 🔴 ⚠️ ⌛ 2027-01-01",
       "[Both] 🔴 ⚠️ 📥 2026-09-01",
     ]);
-    expect(infoProxyNames("Stale", new Date("2026-09-01T12:00:00Z"), undefined, true)).toEqual([
-      "[Stale] ⚠️ 📥 2026-09-01",
-    ]);
+    expect(
+      infoProxyNames(
+        "Stale",
+        new Date("2026-09-01T12:00:00Z"),
+        undefined,
+        true,
+      ),
+    ).toEqual(["[Stale] ⚠️ 📥 2026-09-01"]);
   });
 
   test("keeps bwcounter state separate from subscription header fields", async (): Promise<void> => {
-    const originalFetch = fetcher.fetch;
-    fetcher.fetch = async (): Promise<Response> =>
-      new Response(
-        JSON.stringify({
-          monthly_bw_limit_b: 200,
-          bw_counter_b: 100,
-          bw_reset_day_of_month: 15,
-        }),
-      );
-    try {
-      await expect(usageFromBwcounter("https://example.test/bw")).resolves.toEqual({
-        source: "bwcounter",
-        used: 100,
-        total: 200,
-        resetDay: 15,
-      });
-    } finally {
-      fetcher.fetch = originalFetch;
-    }
+    using fetch = spyOn(fetcher, "fetch").mockResolvedValue(
+      Response.json({
+        monthly_bw_limit_b: 200,
+        bw_counter_b: 100,
+        bw_reset_day_of_month: 15,
+      }),
+    );
+    await expect(
+      usageFromBwcounter("https://example.test/bw"),
+    ).resolves.toEqual({
+      source: "bwcounter",
+      used: 100,
+      total: 200,
+      resetDay: 15,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   test("propagates a configured bwcounter failure", async (): Promise<void> => {
-    const originalFetch = fetcher.fetch;
-    fetcher.fetch = async (): Promise<Response> => {
-      throw new Error("bwcounter unavailable");
-    };
-    try {
-      await expect(usageFromBwcounter("https://example.test/bw")).rejects.toThrow(
-        "bwcounter unavailable",
-      );
-    } finally {
-      fetcher.fetch = originalFetch;
-    }
+    using fetch = spyOn(fetcher, "fetch").mockRejectedValue(
+      new Error("bwcounter unavailable"),
+    );
+    await expect(usageFromBwcounter("https://example.test/bw")).rejects.toThrow(
+      "bwcounter unavailable",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

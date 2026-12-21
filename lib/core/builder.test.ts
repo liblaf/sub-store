@@ -13,12 +13,14 @@ class TestMihomoBuilder extends MihomoBuilder {
   public renderedProxies: ProxyWrapper<MihomoProxy>[] = [];
   public renderedInfoProxies: ProxyWrapper<MihomoProxy>[] = [];
 
-  public override async fetch(provider: ProviderOptions): Promise<FetchResult<MihomoProxy>> {
+  public override fetch(
+    provider: ProviderOptions,
+  ): Promise<FetchResult<MihomoProxy>> {
     const name = new URL(provider.url).pathname
       .slice(1)
       .replace(/^./, (letter) => letter.toUpperCase());
     if (name === "Alpha") {
-      return {
+      return Promise.resolve({
         proxies: [
           createProxyWrapper({
             name: "US Node",
@@ -38,7 +40,7 @@ class TestMihomoBuilder extends MihomoBuilder {
             expire: Date.parse("2026-09-30T12:00:00Z") / 1000,
           },
         },
-      };
+      });
     }
     const usage =
       name === "Beta"
@@ -57,7 +59,7 @@ class TestMihomoBuilder extends MihomoBuilder {
               : name === "Upload"
                 ? { upload: 10 }
                 : { download: 20, total: 100 };
-    return {
+    return Promise.resolve({
       proxies: [
         createProxyWrapper({
           name: `${name} Node`,
@@ -65,16 +67,16 @@ class TestMihomoBuilder extends MihomoBuilder {
         }),
       ],
       metadata: { date: new Date("2026-08-31T12:00:00Z"), usage },
-    };
+    });
   }
 
-  public override async render(
+  public override render(
     providers: ReadonlyMap<string, ProxyWrapper<MihomoProxy>[]>,
     infoProxies: ProxyWrapper<MihomoProxy>[],
   ): Promise<string> {
     this.renderedProxies = [...providers.values()].flat();
     this.renderedInfoProxies = infoProxies;
-    return "rendered";
+    return Promise.resolve("rendered");
   }
 }
 
@@ -122,7 +124,8 @@ describe("Builder provider metadata", (): void => {
       { name: "[Beta] 📥 2026-08-31", type: "direct", udp: true },
     ]);
     expect(artifact.metadata.headers).toEqual({
-      "Subscription-Userinfo": "upload=20; download=130; total=300; expire=1790769600",
+      "Subscription-Userinfo":
+        "upload=20; download=130; total=300; expire=1790769600",
     });
   });
 

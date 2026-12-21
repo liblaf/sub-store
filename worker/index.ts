@@ -13,7 +13,10 @@ app.put(
   "/api/profiles/:id/artifacts",
   async (c, next): Promise<Response | void> => {
     if (!c.env.SUB_STORE_API_TOKEN) return c.text("Unauthorized", 401);
-    return bearerAuth<{ Bindings: Env }>({ token: c.env.SUB_STORE_API_TOKEN })(c, next);
+    return bearerAuth<{ Bindings: Env }>({ token: c.env.SUB_STORE_API_TOKEN })(
+      c,
+      next,
+    );
   },
   bodyLimit({ maxSize: MAX_UPLOAD_BYTES }),
   uploadArtifacts,

@@ -21,7 +21,10 @@ import type { SubscriptionUserinfo, Usage } from "./usage";
 
 export type BuildOptions = { profile: Profile };
 export type Metadata = { date: Date; usage?: Usage; stale?: boolean };
-export type FetchResult<T = unknown> = { proxies: ProxyWrapper<T>[]; metadata: Metadata };
+export type FetchResult<T = unknown> = {
+  proxies: ProxyWrapper<T>[];
+  metadata: Metadata;
+};
 type ProviderSnapshot<T = unknown> = FetchResult<T> & { name: string };
 
 export type Artifact = {
@@ -41,26 +44,31 @@ export abstract class Builder<T extends NativeProxy> {
   public async build(): Promise<Artifact> {
     assertProfileTarget(this.profile, this.target);
     const snapshots: ProviderSnapshot<T>[] = await Promise.all(
-      Object.entries(this.profile["proxy-providers"]).map(async ([name, provider], index) => {
-        const { proxies, metadata } = await withContext(
-          `Failed to load proxy-providers[${index}].`,
-          () => this.fetch(provider),
-        );
-        return {
-          name,
-          proxies: prepareProviderProxies(proxies, provider),
-          metadata,
-        };
-      }),
+      Object.entries(this.profile["proxy-providers"]).map(
+        async ([name, provider], index) => {
+          const { proxies, metadata } = await withContext(
+            `Failed to load proxy-providers[${index}].`,
+            () => this.fetch(provider),
+          );
+          return {
+            name,
+            proxies: prepareProviderProxies(proxies, provider),
+            metadata,
+          };
+        },
+      ),
     );
-    const providers = new Map(snapshots.map(({ name, proxies }) => [name, proxies]));
+    const providers = new Map(
+      snapshots.map(({ name, proxies }) => [name, proxies]),
+    );
     const infoProxies = snapshots.flatMap(({ name, metadata }) =>
-      infoProxyNames(name, metadata.date, metadata.usage, metadata.stale).map((name) =>
-        createProxyWrapper({
-          info: true,
-          name,
-          wrapped: this.createInfoProxy(name),
-        }),
+      infoProxyNames(name, metadata.date, metadata.usage, metadata.stale).map(
+        (name) =>
+          createProxyWrapper({
+            info: true,
+            name,
+            wrapped: this.createInfoProxy(name),
+          }),
       ),
     );
     const body = await this.render(providers, infoProxies);
@@ -74,7 +82,8 @@ export abstract class Builder<T extends NativeProxy> {
         /['()*]/g,
         (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
       );
-      headers["Content-Disposition"] = `attachment; filename*=UTF-8''${filename}`;
+      headers["Content-Disposition"] =
+        `attachment; filename*=UTF-8''${filename}`;
     }
     if (metadata?.["update-interval"] !== undefined) {
       headers["Profile-Update-Interval"] = String(metadata["update-interval"]);
@@ -94,12 +103,17 @@ export abstract class Builder<T extends NativeProxy> {
     const headers: Record<string, string> = { "User-Agent": "clash.meta" };
     for (const [key, value] of Object.entries(provider.headers ?? {})) {
       for (const previous of Object.keys(headers)) {
-        if (previous.toLowerCase() === key.toLowerCase()) delete headers[previous];
+        if (previous.toLowerCase() === key.toLowerCase())
+          delete headers[previous];
       }
       headers[key] = Array.isArray(value) ? value.join(", ") : value;
     }
     const parse = async (response: Response) =>
-      parseSchema(this.providerSchema, parseYaml(await response.text()), "the provider response");
+      parseSchema(
+        this.providerSchema,
+        parseYaml(await response.text()),
+        "the provider response",
+      );
     const response = await fetcher.fetch(url, { headers }, parse);
     const config = await parse(response);
     const date = new Date(response.headers.get("Date") ?? Date.now());
@@ -115,7 +129,9 @@ export abstract class Builder<T extends NativeProxy> {
       metadata: {
         date,
         usage,
-        stale: isStaleResponse(response) || !!(usage && "source" in usage && usage.stale),
+        stale:
+          isStaleResponse(response) ||
+          !!(usage && "source" in usage && usage.stale),
       },
     };
   }
@@ -128,20 +144,29 @@ export abstract class Builder<T extends NativeProxy> {
   protected abstract createInfoProxy(name: string): T;
 }
 
-export function unwrapProxies<T extends NativeProxy>(proxies: ProxyWrapper<T>[]): T[] {
+export function unwrapProxies<T extends NativeProxy>(
+  proxies: ProxyWrapper<T>[],
+): T[] {
   return proxies.map((proxy) => ({ ...proxy.wrapped, name: proxy.pretty }));
 }
 
-function mergeSubscriptionUserinfo(metadataList: Metadata[]): SubscriptionUserinfo | undefined {
-  const usageList: SubscriptionUserinfo[] = metadataList.flatMap(({ usage }) => {
-    const userinfo = toSubscriptionUserinfo(usage);
-    return userinfo ? [userinfo] : [];
-  });
+function mergeSubscriptionUserinfo(
+  metadataList: Metadata[],
+): SubscriptionUserinfo | undefined {
+  const usageList: SubscriptionUserinfo[] = metadataList.flatMap(
+    ({ usage }) => {
+      const userinfo = toSubscriptionUserinfo(usage);
+      return userinfo ? [userinfo] : [];
+    },
+  );
   if (!usageList.length) return undefined;
   const usage: SubscriptionUserinfo = {};
   for (const key of ["upload", "download", "total"] as const) {
     if (usageList.every((providerUsage) => providerUsage[key] !== undefined)) {
-      usage[key] = usageList.reduce((sum, providerUsage) => sum + providerUsage[key]!, 0);
+      usage[key] = usageList.reduce(
+        (sum, providerUsage) => sum + providerUsage[key]!,
+        0,
+      );
     }
   }
   const expires = usageList.flatMap(({ expire }) =>

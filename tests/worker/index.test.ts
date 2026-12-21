@@ -1,53 +1,40 @@
 import { describe, expect, test } from "bun:test";
 
-import app from "./index";
+import app from "@/worker";
 
-type Metadata = { headers?: Record<string, string> };
-
-function createEnv(entries: Record<string, { body: string; metadata?: Metadata }>): Env {
-  return {
-    KV: {
-      async getWithMetadata(
-        key: string,
-      ): Promise<KVNamespaceGetWithMetadataResult<string, Metadata>> {
-        const entry = entries[key];
-        return entry
-          ? { value: entry.body, metadata: entry.metadata ?? null, cacheStatus: null }
-          : { value: null, metadata: null, cacheStatus: null };
-      },
-    } as KVNamespace,
-    SUB_STORE_API_TOKEN: "test-token",
-  };
-}
+import { createEnv } from "./test-env";
 
 describe("subscription artifacts", (): void => {
   const id = "0123456789ABCDEFGHJK";
   const legacyId = "00000000-0000-4000-8000-000000000000";
-  const env = createEnv({
-    [`artifacts/${id}/mihomo.yaml`]: {
-      body: "proxies: []\n",
-      metadata: {
-        headers: {
-          "Subscription-Userinfo": "upload=1; download=2; total=3; expire=4",
+  const { env } = createEnv({
+    token: "test-token",
+    entries: {
+      [`artifacts/${id}/mihomo.yaml`]: {
+        body: "proxies: []\n",
+        metadata: {
+          headers: {
+            "Subscription-Userinfo": "upload=1; download=2; total=3; expire=4",
+          },
         },
       },
-    },
-    [`artifacts/${id}/stash.yaml`]: {
-      body: "proxy-groups: []\n",
-    },
-    [`artifacts/${id}/mihomo-smart.yaml`]: {
-      body: "proxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n",
-      metadata: {
-        headers: {
-          "Content-Disposition": "attachment; filename*=UTF-8''Custom",
-          "Profile-Update-Interval": "12",
-          "Profile-Web-Page-Url": "https://example.test/account",
-          "Subscription-Userinfo": "upload=5; total=6",
+      [`artifacts/${id}/stash.yaml`]: {
+        body: "proxy-groups: []\n",
+      },
+      [`artifacts/${id}/mihomo-smart.yaml`]: {
+        body: "proxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n",
+        metadata: {
+          headers: {
+            "Content-Disposition": "attachment; filename*=UTF-8''Custom",
+            "Profile-Update-Interval": "12",
+            "Profile-Web-Page-Url": "https://example.test/account",
+            "Subscription-Userinfo": "upload=5; total=6",
+          },
         },
       },
-    },
-    [`artifacts/${legacyId}/stash.yaml`]: {
-      body: "proxy-groups: []\n",
+      [`artifacts/${legacyId}/stash.yaml`]: {
+        body: "proxy-groups: []\n",
+      },
     },
   });
 
@@ -108,10 +95,16 @@ describe("subscription artifacts", (): void => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/yaml");
-    expect(response.headers.get("Content-Disposition")).toBe("attachment; filename*=UTF-8''Custom");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      "attachment; filename*=UTF-8''Custom",
+    );
     expect(response.headers.get("Profile-Update-Interval")).toBe("12");
-    expect(response.headers.get("Profile-Web-Page-Url")).toBe("https://example.test/account");
-    expect(response.headers.get("Subscription-Userinfo")).toBe("upload=5; total=6");
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe(
+      "https://example.test/account",
+    );
+    expect(response.headers.get("Subscription-Userinfo")).toBe(
+      "upload=5; total=6",
+    );
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.text()).toBe(
       `#SUBSCRIBED https://example.test/subs/${id}/mihomo-smart.yaml\nproxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n`,
@@ -119,9 +112,12 @@ describe("subscription artifacts", (): void => {
   });
 
   test("defaults Content-Disposition to mihomo-smart.yaml when metadata omits it", async (): Promise<void> => {
-    const smartEnv = createEnv({
-      [`artifacts/${id}/mihomo-smart.yaml`]: {
-        body: "proxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n",
+    const { env: smartEnv } = createEnv({
+      token: "test-token",
+      entries: {
+        [`artifacts/${id}/mihomo-smart.yaml`]: {
+          body: "proxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n",
+        },
       },
     });
     const response = await app.request(
@@ -179,7 +175,10 @@ describe("subscription artifacts", (): void => {
       `/subs/${id}/other.yaml`,
       `/subscribe/mihomo.yaml?id=${id}`,
     ]) {
-      expect((await app.request(`https://example.test${path}`, undefined, env)).status).toBe(404);
+      expect(
+        (await app.request(`https://example.test${path}`, undefined, env))
+          .status,
+      ).toBe(404);
     }
   });
 });

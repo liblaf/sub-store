@@ -6,7 +6,11 @@ import { DiagnosticError, parseSchema } from "@/lib/diagnostics";
 import { compilePattern } from "./filter";
 import type { Profile } from "./profile";
 
-export type NativeProxy = { name: string; type: string; [key: string]: unknown };
+export type NativeProxy = {
+  name: string;
+  type: string;
+  [key: string]: unknown;
+};
 type NativeGroup = { name: string; proxies: string[]; [key: string]: unknown };
 type NativeConfig = {
   proxies: NativeProxy[];
@@ -36,7 +40,10 @@ const GROUP_BUILD_FIELDS = new Set([
   "include-all-providers",
 ]);
 
-/** Expand provider references into explicit members while retaining nested groups. */
+/**
+ * Expand provider references into explicit members while retaining nested
+ * groups.
+ */
 export function compileProfile(
   profile: Profile,
   providers: ReadonlyMap<string, NativeProxy[]>,
@@ -44,26 +51,34 @@ export function compileProfile(
 ): NativeConfig {
   const providerNames = Object.keys(profile["proxy-providers"]);
   for (const name of providerNames) {
-    if (!providers.has(name)) throw new Error(`Missing provider snapshot: ${name}`);
+    if (!providers.has(name))
+      throw new Error(`Missing provider snapshot: ${name}`);
   }
   for (const name of providers.keys()) {
     if (!Object.hasOwn(profile["proxy-providers"], name)) {
       throw new Error(`Undeclared provider snapshot: ${name}`);
     }
   }
-  const allProviderProxies = providerNames.flatMap((name) => providers.get(name)!);
+  const allProviderProxies = providerNames.flatMap((name) =>
+    providers.get(name)!,
+  );
   const proxies = [...profile.proxies, ...allProviderProxies, ...infoProxies];
   const targets = collectTargets(proxies, profile["proxy-groups"]);
   for (const [index, name] of providerNames.entries()) {
     if (targets.has(name))
-      throw new DiagnosticError(`proxy-providers[${index}] has the same name as a proxy or group.`);
+      throw new DiagnosticError(
+        `proxy-providers[${index}] has the same name as a proxy or group.`,
+      );
   }
 
   const groups: NativeGroup[] = profile["proxy-groups"].map((group, index) => {
     const names = [...group.proxies];
-    const include = group.filter === undefined ? undefined : compilePattern(group.filter);
+    const include =
+      group.filter === undefined ? undefined : compilePattern(group.filter);
     const exclude =
-      group["exclude-filter"] === undefined ? undefined : compilePattern(group["exclude-filter"]);
+      group["exclude-filter"] === undefined
+        ? undefined
+        : compilePattern(group["exclude-filter"]);
     const excludedTypes = new Set(
       (group["exclude-type"] ?? "")
         .split("|")
@@ -73,7 +88,11 @@ export function compileProfile(
     const append = (entries: NativeProxy[]): void => {
       for (const proxy of entries) {
         if (include && !include.test(proxy.name)) continue;
-        if (exclude?.test(proxy.name) || excludedTypes.has(proxy.type.toLowerCase())) continue;
+        if (
+          exclude?.test(proxy.name) ||
+          excludedTypes.has(proxy.type.toLowerCase())
+        )
+          continue;
         names.push(proxy.name);
       }
     };
@@ -85,10 +104,14 @@ export function compileProfile(
           `proxy-groups[${index}].use[${source}] references an unknown provider. Use proxies for proxy or group references.`,
         );
     }
-    if (group["include-all"] || group["include-all-proxies"]) append(profile.proxies);
-    if (group["include-all"] || group["include-all-providers"]) append(allProviderProxies);
+    if (group["include-all"] || group["include-all-proxies"])
+      append(profile.proxies);
+    if (group["include-all"] || group["include-all-providers"])
+      append(allProviderProxies);
     return {
-      ...Object.fromEntries(Object.entries(group).filter(([key]) => !GROUP_BUILD_FIELDS.has(key))),
+      ...Object.fromEntries(
+        Object.entries(group).filter(([key]) => !GROUP_BUILD_FIELDS.has(key)),
+      ),
       name: group.name,
       proxies: [...new Set(names)],
     };
@@ -96,7 +119,9 @@ export function compileProfile(
 
   const config = removePrivateFields({
     ...Object.fromEntries(
-      Object.entries(profile).filter(([key]) => key !== "sub-store" && key !== "proxy-providers"),
+      Object.entries(profile).filter(
+        ([key]) => key !== "sub-store" && key !== "proxy-providers",
+      ),
     ),
     proxies,
     "proxy-groups": groups,
@@ -107,7 +132,10 @@ export function compileProfile(
   const postprocessed = removeEmptyProxyGroups(config);
   assertReferencesExist(postprocessed);
   assertAcyclicOutbounds(postprocessed);
-  assertInfoProxiesAreDisplayOnly(postprocessed, new Set(infoProxies.map(({ name }) => name)));
+  assertInfoProxiesAreDisplayOnly(
+    postprocessed,
+    new Set(infoProxies.map(({ name }) => name)),
+  );
   return postprocessed;
 }
 
@@ -117,8 +145,16 @@ export function renderProfile(options: {
   infoProxies: NativeProxy[];
   schema: ZodType<NativeConfig>;
 }): string {
-  const config = compileProfile(options.profile, options.providers, options.infoProxies);
-  const output = parseSchema(options.schema, config, "the generated configuration");
+  const config = compileProfile(
+    options.profile,
+    options.providers,
+    options.infoProxies,
+  );
+  const output = parseSchema(
+    options.schema,
+    config,
+    "the generated configuration",
+  );
   return YAML.stringify(output, { aliasDuplicateObjects: false });
 }
 
@@ -133,13 +169,18 @@ function removePrivateFields(value: unknown): unknown {
 }
 
 function applyEmptyFallbacks(config: NativeConfig): void {
-  const proxies = new Set([...BUILTIN_TARGETS, ...config.proxies.map((proxy) => proxy.name)]);
+  const proxies = new Set([
+    ...BUILTIN_TARGETS,
+    ...config.proxies.map((proxy) => proxy.name),
+  ]);
   proxies.delete("GLOBAL");
   for (const [index, group] of config["proxy-groups"].entries()) {
     const fallback = group["empty-fallback"];
     if (fallback === undefined) continue;
     if (typeof fallback !== "string" || !proxies.has(fallback)) {
-      throw new DiagnosticError(`proxy-groups[${index}] has an invalid empty-fallback proxy.`);
+      throw new DiagnosticError(
+        `proxy-groups[${index}] has an invalid empty-fallback proxy.`,
+      );
     }
     if (group.proxies.length === 0) group.proxies = [fallback];
   }
@@ -150,7 +191,9 @@ function removeEmptyProxyGroups(config: NativeConfig): NativeConfig {
   while (true) {
     applyEmptyFallbacks({ ...config, "proxy-groups": groups });
     const emptyNames = new Set(
-      groups.filter((group) => !group.proxies.length).map((group) => group.name),
+      groups
+        .filter((group) => !group.proxies.length)
+        .map((group) => group.name),
     );
     if (!emptyNames.size) break;
     for (const [index, rule] of (config.rules ?? []).entries()) {
@@ -184,7 +227,10 @@ function assertReferencesExist(config: NativeConfig): void {
   }
   for (const [index, proxy] of config.proxies.entries()) {
     const dialer = proxy["dialer-proxy"];
-    if (dialer !== undefined && (typeof dialer !== "string" || !targets.has(dialer))) {
+    if (
+      dialer !== undefined &&
+      (typeof dialer !== "string" || !targets.has(dialer))
+    ) {
       throw new DiagnosticError(
         `Generated proxies[${index}].dialer-proxy references an unknown proxy or group.`,
       );
@@ -204,7 +250,9 @@ function assertReferencesExist(config: NativeConfig): void {
     }
     const target = ruleTarget(fields);
     if (target && !targets.has(target))
-      throw new DiagnosticError(`rules[${index}] references an unknown proxy or group.`);
+      throw new DiagnosticError(
+        `rules[${index}] references an unknown proxy or group.`,
+      );
   }
 }
 
@@ -215,12 +263,16 @@ function assertAcyclicOutbounds(config: NativeConfig): void {
   const visit = (name: string): void => {
     if (complete.has(name)) return;
     if (active.has(name)) {
-      const group = config["proxy-groups"].findIndex((item) => item.name === name);
+      const group = config["proxy-groups"].findIndex(
+        (item) => item.name === name,
+      );
       const location =
         group >= 0
           ? `proxy-groups[${group}]`
           : `proxies[${config.proxies.findIndex((item) => item.name === name)}]`;
-      throw new DiagnosticError(`Circular proxy or group reference at ${location}.`);
+      throw new DiagnosticError(
+        `Circular proxy or group reference at ${location}.`,
+      );
     }
     active.add(name);
     for (const member of edges.get(name)!) if (edges.has(member)) visit(member);
@@ -231,14 +283,22 @@ function assertAcyclicOutbounds(config: NativeConfig): void {
 }
 
 function proxyReferences(config: NativeConfig): Map<string, string[]> {
-  const edges = new Map(config["proxy-groups"].map((group) => [group.name, group.proxies]));
+  const edges = new Map(
+    config["proxy-groups"].map((group) => [group.name, group.proxies]),
+  );
   for (const proxy of config.proxies) {
-    edges.set(proxy.name, typeof proxy["dialer-proxy"] === "string" ? [proxy["dialer-proxy"]] : []);
+    edges.set(
+      proxy.name,
+      typeof proxy["dialer-proxy"] === "string" ? [proxy["dialer-proxy"]] : [],
+    );
   }
   return edges;
 }
 
-function assertInfoProxiesAreDisplayOnly(config: NativeConfig, infoNames: Set<string>): void {
+function assertInfoProxiesAreDisplayOnly(
+  config: NativeConfig,
+  infoNames: Set<string>,
+): void {
   if (!infoNames.size) return;
   const edges = proxyReferences(config);
   const reachesInfo = new Map<string, boolean>();
@@ -273,7 +333,8 @@ function assertInfoProxiesAreDisplayOnly(config: NativeConfig, infoNames: Set<st
     }
   };
   visitRules(config.rules);
-  for (const proxy of config.proxies) assertRoutingTarget(proxy["dialer-proxy"]);
+  for (const proxy of config.proxies)
+    assertRoutingTarget(proxy["dialer-proxy"]);
   if (Array.isArray(config.listeners)) {
     for (const listener of config.listeners) {
       if (!isRecord(listener)) continue;
@@ -291,7 +352,9 @@ function assertInfoProxiesAreDisplayOnly(config: NativeConfig, infoNames: Set<st
       } else if (typeof servers === "string" && servers.includes("#")) {
         let fragment: string;
         try {
-          fragment = decodeURIComponent(servers.slice(servers.indexOf("#") + 1));
+          fragment = decodeURIComponent(
+            servers.slice(servers.indexOf("#") + 1),
+          );
         } catch {
           return;
         }
@@ -314,7 +377,8 @@ function assertInfoProxiesAreDisplayOnly(config: NativeConfig, infoNames: Set<st
     }
     for (const key of ["nameserver-policy", "proxy-server-nameserver-policy"]) {
       const policy = config.dns[key];
-      if (isRecord(policy)) for (const servers of Object.values(policy)) visitServers(servers);
+      if (isRecord(policy))
+        for (const servers of Object.values(policy)) visitServers(servers);
     }
   }
 }
@@ -328,11 +392,18 @@ function ruleTarget(fields: string[]): string | undefined {
   if (type === "SUB-RULE") return undefined;
   let index = fields.length - 1;
   const minimumIndex = type === "MATCH" ? 1 : 2;
-  while (index > minimumIndex && RULE_TRAILING_OPTIONS.has(fields[index]!.trim())) index--;
+  while (
+    index > minimumIndex &&
+    RULE_TRAILING_OPTIONS.has(fields[index]!.trim())
+  )
+    index--;
   return fields[index]?.trim();
 }
 
-function collectTargets(proxies: NativeProxy[], groups: NativeGroup[]): Set<string> {
+function collectTargets(
+  proxies: NativeProxy[],
+  groups: NativeGroup[],
+): Set<string> {
   const targets = new Set(BUILTIN_TARGETS);
   for (const [field, entries] of [
     ["proxies", proxies],

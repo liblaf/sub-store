@@ -31,7 +31,12 @@ test("uses the parent's explicit fallback when its empty child is removed", () =
   const config = compileProfile(
     PROFILE_SCHEMA.parse({
       "proxy-groups": [
-        { name: "PROXY", type: "select", proxies: ["Empty"], "empty-fallback": "REJECT" },
+        {
+          name: "PROXY",
+          type: "select",
+          proxies: ["Empty"],
+          "empty-fallback": "REJECT",
+        },
         empty,
       ],
       rules: ["MATCH,PROXY"],
@@ -40,7 +45,12 @@ test("uses the parent's explicit fallback when its empty child is removed", () =
     [],
   );
   expect(config["proxy-groups"]).toEqual([
-    { name: "PROXY", type: "select", proxies: ["REJECT"], "empty-fallback": "REJECT" },
+    {
+      name: "PROXY",
+      type: "select",
+      proxies: ["REJECT"],
+      "empty-fallback": "REJECT",
+    },
   ]);
 });
 
@@ -68,7 +78,12 @@ test("rejects a fallback that creates a proxy-to-group cycle after pruning", () 
       PROFILE_SCHEMA.parse({
         proxies: [{ name: "Relay", type: "direct", "dialer-proxy": "PROXY" }],
         "proxy-groups": [
-          { name: "PROXY", type: "select", proxies: ["Empty"], "empty-fallback": "Relay" },
+          {
+            name: "PROXY",
+            type: "select",
+            proxies: ["Empty"],
+            "empty-fallback": "Relay",
+          },
           empty,
         ],
         rules: ["MATCH,PROXY"],

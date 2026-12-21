@@ -5,8 +5,13 @@ import { MihomoBuilder } from "./mihomo/builder";
 import { StashBuilder } from "./stash/builder";
 
 /** Use the same target builder and validation for local builds and publication. */
-export async function buildProfile(profile: Profile, target: ProfileTarget): Promise<Artifact> {
+export async function buildProfile(
+  profile: Profile,
+  target: ProfileTarget,
+): Promise<Artifact> {
   const builder =
-    target === "stash" ? new StashBuilder({ profile }) : new MihomoBuilder({ profile, target });
+    target === "stash"
+      ? new StashBuilder({ profile })
+      : new MihomoBuilder({ profile, target });
   return builder.build();
 }

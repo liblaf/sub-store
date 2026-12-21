@@ -1,39 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { MAX_UPLOAD_BYTES } from "@/lib/publish/schema";
+import app from "@/worker";
 
-import app from "./index";
-
-type Metadata = { headers?: Record<string, string> };
-type StoredArtifact = { body: string; metadata?: Metadata };
-
-function createEnv(setup: { failKey?: string; token?: string } = {}): {
-  env: Env;
-  entries: Map<string, StoredArtifact>;
-  writes: string[];
-} {
-  const entries = new Map<string, StoredArtifact>();
-  const writes: string[] = [];
-  const env = {
-    KV: {
-      async getWithMetadata(
-        key: string,
-      ): Promise<KVNamespaceGetWithMetadataResult<string, Metadata>> {
-        const entry = entries.get(key);
-        return entry
-          ? { value: entry.body, metadata: entry.metadata ?? null, cacheStatus: null }
-          : { value: null, metadata: null, cacheStatus: null };
-      },
-      async put(key: string, body: string, options?: KVNamespacePutOptions): Promise<void> {
-        writes.push(key);
-        if (key === setup.failKey) throw new Error("KV write failed");
-        entries.set(key, { body, metadata: options?.metadata as Metadata | undefined });
-      },
-    } as KVNamespace,
-    ...(setup.token === undefined ? {} : { SUB_STORE_API_TOKEN: setup.token }),
-  } as Env;
-  return { env, entries, writes };
-}
+import { createEnv } from "./test-env";
 
 const id = "0123456789ABCDEFGHJK";
 const path = `https://example.test/api/profiles/${id}/artifacts`;
@@ -46,11 +16,15 @@ const infoHeaders = {
 const upload = {
   mihomo: {
     body: "proxies: []\n",
-    metadata: { headers: { ...infoHeaders, "Subscription-Userinfo": "upload=1; total=2" } },
+    metadata: {
+      headers: { ...infoHeaders, "Subscription-Userinfo": "upload=1; total=2" },
+    },
   },
   "mihomo-smart": {
     body: "proxy-groups: [{name: Smart, type: smart, proxies: [DIRECT]}]\n",
-    metadata: { headers: { ...infoHeaders, "Subscription-Userinfo": "upload=3; total=4" } },
+    metadata: {
+      headers: { ...infoHeaders, "Subscription-Userinfo": "upload=3; total=4" },
+    },
   },
   stash: {
     body: "proxy-groups: []\n",
@@ -61,7 +35,10 @@ const upload = {
 function put(body: BodyInit, authorization = `Bearer ${token}`): RequestInit {
   return {
     method: "PUT",
-    headers: { Authorization: authorization, "Content-Type": "application/json" },
+    headers: {
+      Authorization: authorization,
+      "Content-Type": "application/json",
+    },
     body,
   };
 }
@@ -72,7 +49,11 @@ describe("artifact upload", (): void => {
       const { env, writes } = createEnv({ token });
       const headers = new Headers({ "Content-Type": "application/json" });
       if (authorization) headers.set("Authorization", authorization);
-      const response = await app.request(path, { method: "PUT", headers, body: "not JSON" }, env);
+      const response = await app.request(
+        path,
+        { method: "PUT", headers, body: "not JSON" },
+        env,
+      );
 
       expect(response.status).toBe(401);
       expect(response.headers.has("WWW-Authenticate")).toBe(true);
@@ -90,7 +71,11 @@ describe("artifact upload", (): void => {
 
   test("rejects malformed authorization without processing the body", async (): Promise<void> => {
     const { env, writes } = createEnv({ token });
-    const response = await app.request(path, put("not JSON", "Basic invalid"), env);
+    const response = await app.request(
+      path,
+      put("not JSON", "Basic invalid"),
+      env,
+    );
 
     expect(response.status).toBe(400);
     expect(writes).toEqual([]);
@@ -110,7 +95,11 @@ describe("artifact upload", (): void => {
     ];
     for (const testCase of cases) {
       const { env, writes } = createEnv({ token });
-      const response = await app.request(testCase.path, put(testCase.body), env);
+      const response = await app.request(
+        testCase.path,
+        put(testCase.body),
+        env,
+      );
 
       expect(response.status).toBe(testCase.status);
       expect(writes).toEqual([]);
@@ -138,7 +127,9 @@ describe("artifact upload", (): void => {
       expect(await response.text()).toBe(
         `#SUBSCRIBED https://example.test/subs/${id}/${target}.yaml\n${upload[target].body}`,
       );
-      for (const [name, value] of Object.entries(upload[target].metadata.headers)) {
+      for (const [name, value] of Object.entries(
+        upload[target].metadata.headers,
+      )) {
         expect(response.headers.get(name)).toBe(value);
       }
     }
@@ -146,7 +137,9 @@ describe("artifact upload", (): void => {
 
   test("preserves previous artifacts when an overwrite payload fails validation", async (): Promise<void> => {
     const { env, entries, writes } = createEnv({ token });
-    expect((await app.request(path, put(JSON.stringify(upload)), env)).status).toBe(204);
+    expect(
+      (await app.request(path, put(JSON.stringify(upload)), env)).status,
+    ).toBe(204);
     const previous = structuredClone(entries);
     writes.length = 0;
 
@@ -155,7 +148,10 @@ describe("artifact upload", (): void => {
       put(
         JSON.stringify({
           mihomo: { ...upload.mihomo, body: "replacement artifact" },
-          stash: { ...upload.stash, metadata: { headers: { "Set-Cookie": "private=value" } } },
+          stash: {
+            ...upload.stash,
+            metadata: { headers: { "Set-Cookie": "private=value" } },
+          },
         }),
       ),
       env,
@@ -183,7 +179,9 @@ describe("artifact upload", (): void => {
       expect(response.status).toBe(204);
       expect(writes).toEqual([`artifacts/${id}/${format}.yaml`]);
       for (const key of otherKeys) expect(entries.get(key)).toEqual(previous);
-      expect(entries.get(`artifacts/${id}/${format}.yaml`)).toEqual(upload[format]);
+      expect(entries.get(`artifacts/${id}/${format}.yaml`)).toEqual(
+        upload[format],
+      );
     }
   });
 
@@ -193,9 +191,14 @@ describe("artifact upload", (): void => {
       { "Subscription-Userinfo": "upload=1\r\nX-Injected: value" },
       { "Subscription-Userinfo": "upload=1\n" },
       { "Subscription-Userinfo": "\\".repeat(600) },
-      { "Content-Disposition": "attachment; filename=private\r\nX-Injected: value" },
+      {
+        "Content-Disposition":
+          "attachment; filename=private\r\nX-Injected: value",
+      },
       { "Content-Disposition": "attachment; filename=订阅" },
-      { "Content-Disposition": `attachment; filename*=UTF-8''${"%E8%AE%A2".repeat(128)}` },
+      {
+        "Content-Disposition": `attachment; filename*=UTF-8''${"%E8%AE%A2".repeat(128)}`,
+      },
       { "Profile-Update-Interval": "0" },
       { "Profile-Update-Interval": "1.5" },
       { "Profile-Update-Interval": "9007199254740992" },
@@ -205,8 +208,15 @@ describe("artifact upload", (): void => {
       { "Profile-Web-Page-Url": "https://example.test/\r\nX-Injected: value" },
     ]) {
       const { env, writes } = createEnv({ token });
-      const payload = { ...upload, stash: { ...upload.stash, metadata: { headers } } };
-      const response = await app.request(path, put(JSON.stringify(payload)), env);
+      const payload = {
+        ...upload,
+        stash: { ...upload.stash, metadata: { headers } },
+      };
+      const response = await app.request(
+        path,
+        put(JSON.stringify(payload)),
+        env,
+      );
 
       expect(response.status).toBe(400);
       expect(writes).toEqual([]);

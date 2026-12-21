@@ -8,21 +8,30 @@ import { discoverProfiles } from "./discover";
 const directories: string[] = [];
 
 async function makeDirectory(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sub-store-discover-test-"));
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "sub-store-discover-test-"),
+  );
   directories.push(directory);
   return directory;
 }
 
 afterEach(async () => {
   await Promise.all(
-    directories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })),
+    directories
+      .splice(0)
+      .map((directory) => fs.rm(directory, { recursive: true, force: true })),
   );
 });
 
 describe("discoverProfiles", () => {
   test("recursively finds YAML files in globally sorted path order", async () => {
     const directory = await makeDirectory();
-    const names = ["z.yaml", "a/z.yaml", "a.yaml", "a/deeper/profile with spaces.yaml"];
+    const names = [
+      "z.yaml",
+      "a/z.yaml",
+      "a.yaml",
+      "a/deeper/profile with spaces.yaml",
+    ];
     for (const name of names) {
       const file = path.join(directory, name);
       await fs.mkdir(path.dirname(file), { recursive: true });
@@ -82,6 +91,8 @@ describe("discoverProfiles", () => {
     await fs.mkdir(path.join(directory, "nested"));
     await fs.writeFile(path.join(directory, "nested/profile.yml"), "{}");
 
-    await expect(discoverProfiles(directory)).rejects.toThrow("No .yaml profiles found");
+    await expect(discoverProfiles(directory)).rejects.toThrow(
+      "No .yaml profiles found",
+    );
   });
 });

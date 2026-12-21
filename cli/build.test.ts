@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { serve, spawn } from "bun";
-import { build } from "bunup";
+import { $, serve, spawn } from "bun";
 import YAML from "yaml";
 
-import config from "@/bunup.config";
+import { STASH_CONFIG_SCHEMA } from "@/lib/formats/stash/schema";
+import { bin } from "@/package.json";
 
 test("packaged CLI builds native YAML with merge keys into a private artifact", async (): Promise<void> => {
   const root = path.resolve(import.meta.dir, "..");
@@ -23,26 +23,22 @@ test("packaged CLI builds native YAML with merge keys into a private artifact", 
       if (request.method === "PUT") {
         uploads += 1;
         uploadTokens.push(request.headers.get("authorization"));
-        return new Response(uploadStatus === 204 ? null : "private Worker response", {
-          status: uploadStatus,
-        });
+        return new Response(
+          uploadStatus === 204 ? null : "private Worker response",
+          {
+            status: uploadStatus,
+          },
+        );
       }
       upstreamRequests += 1;
       return new Response("private upstream response", { status: 403 });
     },
   });
   try {
-    const built = await build(
-      {
-        ...config,
-        outDir: path.relative(root, path.join(dir, "dist")),
-        dts: false,
-        exports: false,
-        onSuccess: undefined,
-      },
-      root,
-    );
-    const entry = built.files.find(({ kind }) => kind === "entry-point")!;
+    const entry = path.join(dir, bin["sub-store"]);
+    await $`${process.execPath} run build --outdir ${path.dirname(entry)}`
+      .cwd(root)
+      .quiet();
     const profile = path.join(dir, "profile.yaml");
     const output = path.join(dir, "stash.yaml");
     await fs.writeFile(
@@ -68,10 +64,14 @@ dns:
 `,
     );
     const child = spawn(
-      [process.execPath, entry.fullPath, "build", "stash", profile, "-o", output],
+      [process.execPath, entry, "build", "stash", profile, "-o", output],
       {
         cwd: root,
-        env: { ...process.env, TZ: "UTC", XDG_CACHE_HOME: path.join(dir, "cache") },
+        env: {
+          ...process.env,
+          TZ: "UTC",
+          XDG_CACHE_HOME: path.join(dir, "cache"),
+        },
         stdout: "pipe",
         stderr: "pipe",
       },
@@ -81,11 +81,15 @@ dns:
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
     ]);
-    expect({ exitCode, output: exitCode === 0 ? "" : stdout + stderr }).toEqual({
-      exitCode: 0,
-      output: "",
-    });
-    const artifact = YAML.parse(await fs.readFile(output, "utf8"));
+    expect({ exitCode, output: exitCode === 0 ? "" : stdout + stderr }).toEqual(
+      {
+        exitCode: 0,
+        output: "",
+      },
+    );
+    const artifact = STASH_CONFIG_SCHEMA.parse(
+      YAML.parse(await fs.readFile(output, "utf8")),
+    );
     expect(artifact["__sub-store"]).toBeUndefined();
     expect(artifact.proxies).toEqual([
       { name: "节点甲", type: "direct" },
@@ -94,7 +98,9 @@ dns:
     expect(artifact["proxy-groups"]).toEqual([
       { name: "手动选择", type: "select", proxies: ["节点甲", "节点乙"] },
     ]);
-    expect(artifact.dns.nameserver).toEqual(["https://dns.example.test/dns-query"]);
+    expect(artifact.dns).toHaveProperty("nameserver", [
+      "https://dns.example.test/dns-query",
+    ]);
     expect((await fs.stat(output)).mode & 0o777).toBe(0o600);
     const previousOutput = await fs.readFile(output, "utf8");
     const smartProfile = path.join(dir, "mihomo-smart.yaml");
@@ -110,12 +116,19 @@ dns:
       YAML.stringify({
         "__sub-store": { target: "mihomo-smart" },
         "lgbm-auto-update": true,
-        "proxy-groups": [{ name: "Smart", type: "smart", proxies: ["DIRECT"], uselightgbm: true }],
+        "proxy-groups": [
+          {
+            name: "Smart",
+            type: "smart",
+            proxies: ["DIRECT"],
+            uselightgbm: true,
+          },
+        ],
         rules: ["MATCH,Smart"],
       }),
     );
     const smartChild = spawn(
-      [process.execPath, entry.fullPath, "build", "mihomo-smart", smartProfile],
+      [process.execPath, entry, "build", "mihomo-smart", smartProfile],
       {
         cwd: dir,
         env: { ...process.env, PATH: smartBin },
@@ -139,18 +152,38 @@ dns:
     const smartBody = await fs.readFile(smartOutput, "utf8");
     expect(YAML.parse(smartBody)).toEqual({
       "lgbm-auto-update": true,
-      "proxy-groups": [{ name: "Smart", type: "smart", proxies: ["DIRECT"], uselightgbm: true }],
+      "proxy-groups": [
+        {
+          name: "Smart",
+          type: "smart",
+          proxies: ["DIRECT"],
+          uselightgbm: true,
+        },
+      ],
       rules: ["MATCH,Smart"],
       proxies: [],
     });
-    expect(await fs.readFile(path.join(smartBin, "checked.yaml"), "utf8")).toBe(smartBody);
-    const smartArgs = (await fs.readFile(path.join(smartBin, "arguments"), "utf8"))
+    expect(await fs.readFile(path.join(smartBin, "checked.yaml"), "utf8")).toBe(
+      smartBody,
+    );
+    const smartArgs = (
+      await fs.readFile(path.join(smartBin, "arguments"), "utf8")
+    )
       .trim()
       .split("\n");
-    expect(smartArgs).toEqual(["-d", expect.any(String), "-f", expect.any(String), "-t"]);
-    expect(await fs.exists(smartArgs[1]!)).toBe(false);
+    const validationDir = smartArgs[1]!;
+    expect(smartArgs).toEqual([
+      "-d",
+      validationDir,
+      "-f",
+      path.join(validationDir, "config.yaml"),
+      "-t",
+    ]);
+    expect(await fs.exists(validationDir)).toBe(false);
     expect((await fs.stat(smartOutput)).mode & 0o777).toBe(0o600);
-    expect((await fs.stat(`${smartOutput}.metadata.json`)).mode & 0o777).toBe(0o600);
+    expect((await fs.stat(`${smartOutput}.metadata.json`)).mode & 0o777).toBe(
+      0o600,
+    );
     const secret = "private-subscription-token";
     for (const target of ["mihomo", "mihomo-smart", "stash"] as const) {
       await fs.writeFile(
@@ -161,12 +194,14 @@ dns:
             target: target === "stash" ? "mihomo-smart" : "stash",
           },
           "proxy-providers": {
-            upstream: { url: new URL(`/subscription/${secret}`, server.url).href },
+            upstream: {
+              url: new URL(`/subscription/${secret}`, server.url).href,
+            },
           },
         }),
       );
       const mismatched = spawn(
-        [process.execPath, entry.fullPath, "build", target, profile, "-o", output],
+        [process.execPath, entry, "build", target, profile, "-o", output],
         { cwd: root, stdout: "pipe", stderr: "pipe" },
       );
       const [mismatchExit, mismatchStdout, mismatchStderr] = await Promise.all([
@@ -185,12 +220,14 @@ dns:
       profile,
       YAML.stringify({
         "proxy-providers": {
-          upstream: { url: new URL(`/subscription/${secret}`, server.url).href },
+          upstream: {
+            url: new URL(`/subscription/${secret}`, server.url).href,
+          },
         },
       }),
     );
     const failed = spawn(
-      [process.execPath, entry.fullPath, "build", "stash", profile, "-o", output],
+      [process.execPath, entry, "build", "stash", profile, "-o", output],
       {
         cwd: root,
         env: { ...process.env, XDG_CACHE_HOME: path.join(dir, "cache") },
@@ -208,7 +245,9 @@ dns:
     expect(failedStderr).toContain("proxy-providers[0]");
     expect(failedStderr).toContain("HTTP 403");
     expect(failedStdout + failedStderr).not.toContain(secret);
-    expect(failedStdout + failedStderr).not.toContain("private upstream response");
+    expect(failedStdout + failedStderr).not.toContain(
+      "private upstream response",
+    );
     const configHome = path.join(dir, "config");
     await fs.mkdir(path.join(configHome, "sub-store"), { recursive: true });
     const tomlPath = path.join(configHome, "sub-store", "config.toml");
@@ -225,7 +264,10 @@ dns:
       SUB_STORE_URL: "https://user:private-environment-secret@example.invalid",
     };
     for (const [input, diagnostic] of [
-      [{ "__sub-store": { id: secret, target: "stash" } }, /__sub-store\.id.*UUID/],
+      [
+        { "__sub-store": { id: secret, target: "stash" } },
+        /__sub-store\.id.*UUID/,
+      ],
       [
         {
           "__sub-store": { id: "0123456789ABCDEFGHJK", target: "stash" },
@@ -235,12 +277,15 @@ dns:
       ],
     ] as const) {
       await fs.writeFile(profile, YAML.stringify(input));
-      const failedPublish = spawn([process.execPath, entry.fullPath, "publish", profile], {
-        cwd: root,
-        env: configEnv,
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const failedPublish = spawn(
+        [process.execPath, entry, "publish", profile],
+        {
+          cwd: root,
+          env: configEnv,
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
       const [publishExit, publishStdout, publishStderr] = await Promise.all([
         failedPublish.exited,
         new Response(failedPublish.stdout).text(),
@@ -252,7 +297,7 @@ dns:
     }
     const empty = path.join(dir, `empty-${secret}`);
     await fs.mkdir(empty);
-    const emptyPublish = spawn([process.execPath, entry.fullPath, "publish", empty], {
+    const emptyPublish = spawn([process.execPath, entry, "publish", empty], {
       cwd: root,
       env: configEnv,
       stdout: "pipe",
@@ -280,17 +325,19 @@ dns:
         }),
       );
     }
-    const published = spawn([process.execPath, entry.fullPath, "publish", nested], {
+    const published = spawn([process.execPath, entry, "publish", nested], {
       cwd: root,
       env: configEnv,
       stdout: "pipe",
       stderr: "pipe",
     });
-    const [publishedExit, publishedStdout, publishedStderr] = await Promise.all([
-      published.exited,
-      new Response(published.stdout).text(),
-      new Response(published.stderr).text(),
-    ]);
+    const [publishedExit, publishedStdout, publishedStderr] = await Promise.all(
+      [
+        published.exited,
+        new Response(published.stdout).text(),
+        new Response(published.stderr).text(),
+      ],
+    );
     expect(publishedExit).toBe(0);
     expect(publishedStdout).toContain("Published 2 profile file(s).");
     expect(publishedStdout + publishedStderr).not.toContain(secret);
@@ -303,12 +350,15 @@ dns:
       `[publish]\ntoken = "${overrideToken}"\nbase-url = "${server.url.origin}"\n`,
     );
     for (const configArgs of [[], ["--config", overridePath]]) {
-      const fromConfig = spawn([process.execPath, entry.fullPath, "publish", ...configArgs], {
-        cwd: root,
-        env: configEnv,
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const fromConfig = spawn(
+        [process.execPath, entry, "publish", ...configArgs],
+        {
+          cwd: root,
+          env: configEnv,
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
       const [configExit, configStdout, configStderr] = await Promise.all([
         fromConfig.exited,
         new Response(fromConfig.stdout).text(),
@@ -328,11 +378,11 @@ dns:
     }
     expect(uploads).toBe(6);
     expect(uploadTokens).toEqual([
-      ...Array(4).fill(`Bearer ${configToken}`),
-      ...Array(2).fill(`Bearer ${overrideToken}`),
+      ...Array<string>(4).fill(`Bearer ${configToken}`),
+      ...Array<string>(2).fill(`Bearer ${overrideToken}`),
     ]);
     uploadStatus = 401;
-    const denied = spawn([process.execPath, entry.fullPath, "publish", nested], {
+    const denied = spawn([process.execPath, entry, "publish", nested], {
       cwd: root,
       env: configEnv,
       stdout: "pipe",
@@ -344,21 +394,29 @@ dns:
       new Response(denied.stderr).text(),
     ]);
     expect(deniedExit).toBe(1);
-    expect(deniedStderr).toMatch(/Upload 1 of 2.*stash.*HTTP 401.*publish\.token/);
-    for (const value of [configToken, "private Worker response", "0123456789ABCDEFGHJK"]) {
+    expect(deniedStderr).toMatch(
+      /Upload 1 of 2.*stash.*HTTP 401.*publish\.token/,
+    );
+    for (const value of [
+      configToken,
+      "private Worker response",
+      "0123456789ABCDEFGHJK",
+    ]) {
       expect(deniedStdout + deniedStderr).not.toContain(value);
     }
     expect(uploads).toBe(7);
     await fs.writeFile(tomlPath, `[publish]\ntoken = "${configToken}`);
     const malformed = spawn(
-      [process.execPath, entry.fullPath, "publish", nested, "--config", tomlPath],
+      [process.execPath, entry, "publish", nested, "--config", tomlPath],
       { cwd: root, env: configEnv, stdout: "pipe", stderr: "pipe" },
     );
-    const [malformedExit, malformedStdout, malformedStderr] = await Promise.all([
-      malformed.exited,
-      new Response(malformed.stdout).text(),
-      new Response(malformed.stderr).text(),
-    ]);
+    const [malformedExit, malformedStdout, malformedStderr] = await Promise.all(
+      [
+        malformed.exited,
+        new Response(malformed.stdout).text(),
+        new Response(malformed.stderr).text(),
+      ],
+    );
     expect(malformedExit).toBe(1);
     expect(malformedStderr).toContain("Invalid TOML configuration");
     expect(malformedStdout + malformedStderr).not.toContain(configToken);

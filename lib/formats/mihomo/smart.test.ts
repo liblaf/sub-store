@@ -11,7 +11,8 @@ import { MIHOMO_CONFIG_SCHEMA, MIHOMO_SMART_CONFIG_SCHEMA } from "./schema";
 
 const nativeMihomo = which("mihomo");
 const nativeSmartMihomo =
-  nativeMihomo && /smart/i.test(spawnSync([nativeMihomo, "-v"]).stdout.toString());
+  nativeMihomo &&
+  /smart/i.test(spawnSync([nativeMihomo, "-v"]).stdout.toString());
 
 function renderSmartProfile(): string {
   const profile = PROFILE_SCHEMA.parse(
@@ -72,9 +73,11 @@ rules:
 }
 
 test("Smart profiles expand providers and preserve native Smart settings and YAML merges", () => {
-  const config = YAML.parse(renderSmartProfile());
+  const config = MIHOMO_SMART_CONFIG_SCHEMA.parse(
+    YAML.parse(renderSmartProfile()),
+  );
   const smart = {
-    type: "smart",
+    type: "smart" as const,
     url: "https://example.invalid/generate_204",
     interval: 300,
     uselightgbm: false,
@@ -104,7 +107,14 @@ test.skipIf(!nativeSmartMihomo)(
       profile: PROFILE_SCHEMA.parse({
         "__sub-store": { target: "mihomo-smart" },
         dns: { enable: false },
-        "proxy-groups": [{ name: "Smart", type: "smart", proxies: ["DIRECT"], uselightgbm: false }],
+        "proxy-groups": [
+          {
+            name: "Smart",
+            type: "smart",
+            proxies: ["DIRECT"],
+            uselightgbm: false,
+          },
+        ],
         rules: ["MATCH,Smart"],
       }),
       providers: new Map(),

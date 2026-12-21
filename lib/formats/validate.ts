@@ -6,7 +6,9 @@ import path from "node:path";
 import { DiagnosticError } from "@/lib/diagnostics";
 
 export async function validateWithMihomo(body: string): Promise<void> {
-  const directory: string = await fs.mkdtemp(path.join(os.tmpdir(), "sub-store-mihomo-"));
+  const directory: string = await fs.mkdtemp(
+    path.join(os.tmpdir(), "sub-store-mihomo-"),
+  );
   try {
     const config: string = path.join(directory, "config.yaml");
     await fs.writeFile(config, body, { mode: 0o600 });
@@ -27,9 +29,12 @@ export async function validateWithMihomo(body: string): Promise<void> {
                   : error.killed
                     ? "Validation exceeded 60 seconds. Check provider and geodata availability locally."
                     : "Check the generated configuration with mihomo -t locally. Native diagnostics may contain credentials.";
-            const status = typeof error.code === "number" ? ` (exit ${error.code})` : "";
+            const status =
+              typeof error.code === "number" ? ` (exit ${error.code})` : "";
             reject(
-              new DiagnosticError(`Mihomo configuration validation failed${status}. ${reason}`),
+              new DiagnosticError(
+                `Mihomo configuration validation failed${status}. ${reason}`,
+              ),
             );
             return;
           }

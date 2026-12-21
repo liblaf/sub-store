@@ -29,7 +29,9 @@ export type BwcounterUsage = {
 
 export type Usage = SubscriptionUserinfo | BwcounterUsage;
 
-export async function usageFromBwcounter(url?: string | null): Promise<BwcounterUsage | undefined> {
+export async function usageFromBwcounter(
+  url?: string | null,
+): Promise<BwcounterUsage | undefined> {
   if (!url) return undefined;
   const response = await fetcher.fetch(url, undefined, parseBwcounter);
   const bwcounter = await parseBwcounter(response);
@@ -42,10 +44,17 @@ export async function usageFromBwcounter(url?: string | null): Promise<Bwcounter
   };
 }
 
-export function usageFromHeader(header?: string | null): SubscriptionUserinfo | undefined {
+export function usageFromHeader(
+  header?: string | null,
+): SubscriptionUserinfo | undefined {
   if (!header) return undefined;
   const usage: SubscriptionUserinfo = {};
-  const keys = new Set<keyof SubscriptionUserinfo>(["upload", "download", "total", "expire"]);
+  const keys = new Set<keyof SubscriptionUserinfo>([
+    "upload",
+    "download",
+    "total",
+    "expire",
+  ]);
   for (const part of header.split(";")) {
     const [rawKey, rawValue, ...rest] = part.split("=");
     const key = rawKey?.trim() as keyof SubscriptionUserinfo | undefined;
@@ -58,7 +67,9 @@ export function usageFromHeader(header?: string | null): SubscriptionUserinfo | 
   return Object.keys(usage).length > 0 ? usage : undefined;
 }
 
-export function toSubscriptionUserinfo(usage?: Usage | null): SubscriptionUserinfo | undefined {
+export function toSubscriptionUserinfo(
+  usage?: Usage | null,
+): SubscriptionUserinfo | undefined {
   if (!usage) return undefined;
   if (isBwcounterUsage(usage)) {
     return { upload: 0, download: usage.used, total: usage.total };
@@ -105,7 +116,9 @@ export function infoProxyNames(
   }
   names.push(`📥 ${formatDate(date)}`);
   const status = `${exhausted ? "🔴 " : ""}${stale ? "⚠️ " : ""}`;
-  return names.map((name: string): string => `[${providerName}] ${status}${name}`);
+  return names.map(
+    (name: string): string => `[${providerName}] ${status}${name}`,
+  );
 }
 
 function quotaToDisplay(used: number, total: number): string {
@@ -125,7 +138,8 @@ function isBwcounterUsage(usage?: Usage | null): usage is BwcounterUsage {
 
 function isBwcounter(value: unknown): value is Bwcounter {
   if (!value || typeof value !== "object") return false;
-  const { monthly_bw_limit_b, bw_counter_b, bw_reset_day_of_month } = value as Bwcounter;
+  const { monthly_bw_limit_b, bw_counter_b, bw_reset_day_of_month } =
+    value as Bwcounter;
   return (
     Number.isFinite(monthly_bw_limit_b) &&
     monthly_bw_limit_b > 0 &&
@@ -145,6 +159,7 @@ async function parseBwcounter(response: Response): Promise<Bwcounter> {
     if (!(error instanceof SyntaxError)) throw error;
     throw new DiagnosticError("Expected a JSON response from bwcounter.");
   }
-  if (!isBwcounter(data)) throw new DiagnosticError("Invalid bwcounter quota, usage or reset day.");
+  if (!isBwcounter(data))
+    throw new DiagnosticError("Invalid bwcounter quota, usage or reset day.");
   return data;
 }

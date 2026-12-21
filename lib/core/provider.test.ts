@@ -15,14 +15,19 @@ describe("provider input schema", (): void => {
     const provider: ProviderOptions = {
       type: "http",
       url,
-      headers: { "User-Agent": "mihomo", Accept: ["application/yaml", "text/yaml"] },
+      headers: {
+        "User-Agent": "mihomo",
+        Accept: ["application/yaml", "text/yaml"],
+      },
       filter: "(?i)united states",
       "exclude-filter": "expired",
       "exclude-type": "ss|vmess",
       override: {
         "additional-prefix": "[Example] ",
         "additional-suffix": " suffix",
-        "proxy-name": [{ pattern: "s(?<server>1|2)\\b", target: "s$<server> United States" }],
+        "proxy-name": [
+          { pattern: "s(?<server>1|2)\\b", target: "s$<server> United States" },
+        ],
       },
       "__sub-store": {
         "strip-common-affixes": true,
@@ -35,14 +40,22 @@ describe("provider input schema", (): void => {
 
   test("preserves explicit certificate verification overrides", (): void => {
     for (const skipCertVerify of [false, true]) {
-      const provider = { url, override: { "skip-cert-verify": skipCertVerify } };
+      const provider = {
+        url,
+        override: { "skip-cert-verify": skipCertVerify },
+      };
       expect(PROVIDER_SCHEMA.parse(provider)).toEqual(provider);
     }
-    expect(PROVIDER_SCHEMA.parse({ url, override: {} })).toEqual({ url, override: {} });
+    expect(PROVIDER_SCHEMA.parse({ url, override: {} })).toEqual({
+      url,
+      override: {},
+    });
     for (const skipCertVerify of ["false", 0, null]) {
       expect(
-        PROVIDER_SCHEMA.safeParse({ url, override: { "skip-cert-verify": skipCertVerify } })
-          .success,
+        PROVIDER_SCHEMA.safeParse({
+          url,
+          override: { "skip-cert-verify": skipCertVerify },
+        }).success,
       ).toBe(false);
     }
   });
@@ -59,7 +72,9 @@ describe("provider input schema", (): void => {
       { "__sub-store": { mixed: true } },
       { "__sub-store": { format: "unknown" } },
     ]) {
-      expect(PROVIDER_SCHEMA.safeParse({ url, ...options }).success).toBe(false);
+      expect(PROVIDER_SCHEMA.safeParse({ url, ...options }).success).toBe(
+        false,
+      );
     }
     expect(PROVIDER_SCHEMA.safeParse({}).success).toBe(false);
     expect(PROVIDER_SCHEMA.safeParse({ url: "not a URL" }).success).toBe(false);
@@ -69,20 +84,28 @@ describe("provider input schema", (): void => {
     for (const options of [
       { filter: "[secret" },
       { "exclude-filter": "[secret" },
-      { override: { "proxy-name": [{ pattern: "[secret", target: "replacement" }] } },
+      {
+        override: {
+          "proxy-name": [{ pattern: "[secret", target: "replacement" }],
+        },
+      },
     ]) {
       const result = PROVIDER_SCHEMA.safeParse({ url, ...options });
       expect(result.success).toBe(false);
       if (!result.success) {
-        expect(result.error.issues.map(({ message }) => message).join(" ")).toBe(
-          "Invalid regular expression",
-        );
+        expect(
+          result.error.issues.map(({ message }) => message).join(" "),
+        ).toBe("Invalid regular expression");
       }
     }
-    expect(() => compilePattern("[secret")).toThrow("Invalid regular expression");
+    expect(() => compilePattern("[secret")).toThrow(
+      "Invalid regular expression",
+    );
   });
 
   test("compiles the supported leading case-insensitive modifier", (): void => {
-    expect(compilePattern("(?i)united states").test("United States")).toBe(true);
+    expect(compilePattern("(?i)united states").test("United States")).toBe(
+      true,
+    );
   });
 });

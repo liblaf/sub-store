@@ -1,0 +1,15 @@
+#:schema https://www.schemastore.org/bunfig.json
+
+[fmt]
+ignorePatterns = [
+  "*.md",  # in favor of rumdl
+  "*.toml"  # in favor of Tombi
+]
+jsdoc = true
+sortImports = true
+sortPackageJson = true
+sortTailwindcss = true
+
+[lint]
+typeAware = true
+typeCheck = true

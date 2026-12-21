@@ -13,7 +13,9 @@ export const PROVIDER_SCHEMA = z
   .strictObject({
     url: z.url(),
     type: z.literal("http").optional(),
-    headers: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional(),
+    headers: z
+      .record(z.string(), z.union([z.string(), z.array(z.string())]))
+      .optional(),
     filter: REGEX_PATTERN_SCHEMA.optional(),
     "exclude-filter": REGEX_PATTERN_SCHEMA.optional(),
     "exclude-type": z.string().optional(),
@@ -36,7 +38,10 @@ export const PROVIDER_SCHEMA = z
     "sub-store": PROVIDER_METADATA_SCHEMA.optional(),
   })
   .superRefine((provider, ctx) => {
-    if (provider["__sub-store"] !== undefined && provider["sub-store"] !== undefined) {
+    if (
+      provider["__sub-store"] !== undefined &&
+      provider["sub-store"] !== undefined
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["__sub-store"],
@@ -46,7 +51,10 @@ export const PROVIDER_SCHEMA = z
   })
   .transform(({ "sub-store": legacy, ...provider }) => {
     const metadata = provider["__sub-store"] ?? legacy;
-    return { ...provider, ...(metadata === undefined ? {} : { "__sub-store": metadata }) };
+    return {
+      ...provider,
+      ...(metadata === undefined ? {} : { "__sub-store": metadata }),
+    };
   });
 
 export type ProviderOptions = z.infer<typeof PROVIDER_SCHEMA>;

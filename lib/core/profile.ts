@@ -6,11 +6,20 @@ import { REGEX_PATTERN_SCHEMA } from "./filter";
 import { PROVIDER_SCHEMA } from "./provider";
 
 export const PROFILE_ID_SCHEMA = z.union([
-  z.string().regex(/^[0-9A-HJKMNP-TV-Z]{20}$/, "Expected a 20-character Crockford Base32 ID"),
+  z
+    .string()
+    .regex(
+      /^[0-9A-HJKMNP-TV-Z]{20}$/,
+      "Expected a 20-character Crockford Base32 ID",
+    ),
   z.uuid(),
 ]);
 
-export const PROFILE_TARGET_SCHEMA = z.enum(["mihomo", "mihomo-smart", "stash"]);
+export const PROFILE_TARGET_SCHEMA = z.enum([
+  "mihomo",
+  "mihomo-smart",
+  "stash",
+]);
 export type ProfileTarget = z.infer<typeof PROFILE_TARGET_SCHEMA>;
 
 const PROFILE_METADATA_SCHEMA = z.strictObject({
@@ -40,7 +49,10 @@ export const PROFILE_GROUP_SCHEMA = z.looseObject({
   "empty-fallback": z.string().min(1).optional(),
 });
 
-/** A complete native client configuration with optional build and publish metadata. */
+/**
+ * A complete native client configuration with optional build and publish
+ * metadata.
+ */
 export const PROFILE_SCHEMA = z
   .looseObject({
     "__sub-store": PROFILE_METADATA_SCHEMA.optional(),
@@ -62,7 +74,10 @@ export const PROFILE_SCHEMA = z
     rules: z.array(z.string()).optional(),
   })
   .superRefine((profile, ctx) => {
-    if (profile["__sub-store"] !== undefined && profile["sub-store"] !== undefined) {
+    if (
+      profile["__sub-store"] !== undefined &&
+      profile["sub-store"] !== undefined
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["__sub-store"],
@@ -70,17 +85,20 @@ export const PROFILE_SCHEMA = z
       });
     }
   })
-  .transform(({ "sub-store": legacy, ...profile }) => {
+  .transform(({ "sub-store": legacy, ...profile }): typeof profile => {
     const metadata = profile["__sub-store"] ?? legacy;
     return {
       ...profile,
       ...(metadata === undefined ? {} : { "__sub-store": metadata }),
-    } as typeof profile & Record<string, unknown>;
+    };
   });
 
 export type Profile = z.infer<typeof PROFILE_SCHEMA>;
 
-export function assertProfileTarget(profile: Profile, target: ProfileTarget): void {
+export function assertProfileTarget(
+  profile: Profile,
+  target: ProfileTarget,
+): void {
   const declared = profile["__sub-store"]?.target;
   if (declared !== undefined && declared !== target) {
     throw new DiagnosticError(

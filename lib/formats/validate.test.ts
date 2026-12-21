@@ -14,11 +14,20 @@ import { validateWithMihomo } from "./validate";
 
 const nativeMihomo = which("mihomo");
 
-async function withFakeMihomo(script: string, check: (directory: string) => Promise<void>) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sub-store-validator-test-"));
+async function withFakeMihomo(
+  script: string,
+  check: (directory: string) => Promise<void>,
+) {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), "sub-store-validator-test-"),
+  );
   const previousPath = process.env.PATH;
   try {
-    await fs.writeFile(path.join(directory, "mihomo"), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
+    await fs.writeFile(
+      path.join(directory, "mihomo"),
+      `#!/bin/sh\n${script}\n`,
+      { mode: 0o700 },
+    );
     process.env.PATH = `${directory}:${previousPath ?? ""}`;
     await check(directory);
   } finally {
@@ -42,8 +51,12 @@ describe("native Mihomo validation", () => {
         expect(String(failure)).toContain("mihomo -t locally");
         expect(String(failure)).not.toContain("credential-from-config");
         expect((failure as Error).cause).toBeUndefined();
-        expect((await fs.readFile(path.join(directory, "mode"), "utf8")).trim()).toBe("600");
-        const config = (await fs.readFile(path.join(directory, "config-path"), "utf8")).trim();
+        expect(
+          (await fs.readFile(path.join(directory, "mode"), "utf8")).trim(),
+        ).toBe("600");
+        const config = (
+          await fs.readFile(path.join(directory, "config-path"), "utf8")
+        ).trim();
         expect(await fs.exists(path.dirname(config))).toBe(false);
       },
     );
@@ -54,7 +67,9 @@ describe("native Mihomo validation", () => {
       'printf "%s\\n" "$4" > "$(dirname "$0")/config-path"\nexec yes credential-from-config',
       async (directory) => {
         await expect(validateWithMihomo("{}\n")).rejects.toThrow("1 MiB limit");
-        const config = (await fs.readFile(path.join(directory, "config-path"), "utf8")).trim();
+        const config = (
+          await fs.readFile(path.join(directory, "config-path"), "utf8")
+        ).trim();
         expect(await fs.exists(path.dirname(config))).toBe(false);
       },
     );
@@ -62,7 +77,10 @@ describe("native Mihomo validation", () => {
 
   test("requires mihomo on PATH even when mihomo-smart is available", async () => {
     await withFakeMihomo("exit 0", async (directory) => {
-      await fs.rename(path.join(directory, "mihomo"), path.join(directory, "mihomo-smart"));
+      await fs.rename(
+        path.join(directory, "mihomo"),
+        path.join(directory, "mihomo-smart"),
+      );
       process.env.PATH = directory;
       await expect(validateWithMihomo("{}\n")).rejects.toThrow(
         "Install mihomo and make it available on PATH.",
@@ -102,13 +120,13 @@ rules:
           { merge: true },
         ),
       );
-      const body = await renderProfile({
+      const body = renderProfile({
         profile,
         providers: new Map(),
         infoProxies: [],
         schema: MIHOMO_CONFIG_SCHEMA,
       });
-      const config = YAML.parse(body);
+      const config = MIHOMO_CONFIG_SCHEMA.parse(YAML.parse(body));
       expect(config["mixed-port"]).toBe(17890);
       expect(config.dns).toEqual({ enable: false });
       expect(config["proxy-groups"][1]).toMatchObject({

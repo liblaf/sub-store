@@ -1,11 +1,10 @@
 {
   "$schema": "https://www.schemastore.org/tsconfig.json",
-  "extends": "@liblaf/config/tsconfig",
+  "extends": "@tsconfig/bun/tsconfig.json",
   "compilerOptions": {
     "paths": {
       "@/*": ["./*"]
-    },
-    "types": ["bun"]
+    }
   },
   "exclude": ["**/dist/", "**/node_modules/", "tmp/"]
 }

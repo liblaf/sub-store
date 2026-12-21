@@ -1,17 +1,32 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import ky from "ky";
 import type { KyInstance, Options } from "ky";
 
-import { CACHE_TTL_MS, DAY_MS, Fetcher, formatUrlForLog, isStaleResponse } from "./cache-fetch";
+import {
+  CACHE_TTL_MS,
+  DAY_MS,
+  Fetcher,
+  formatUrlForLog,
+  isStaleResponse,
+} from "./cache-fetch";
 
-type Request = (url: string | URL) => Promise<Response>;
-
-async function withCache(testCase: (dir: string) => Promise<void>): Promise<void> {
+async function withCache(
+  testCase: (dir: string) => Promise<void>,
+): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), "sub-store-cache-"));
   try {
     await testCase(dir);
@@ -20,19 +35,22 @@ async function withCache(testCase: (dir: string) => Promise<void>): Promise<void
   }
 }
 
-function kyFrom(request: Request): KyInstance {
-  return request as unknown as KyInstance;
+function kyFrom(respond: () => Response): KyInstance {
+  return ky.create({ retry: 0, fetch: () => Promise.try(respond) });
 }
 
 const validateYaml = async (response: Response): Promise<void> => {
-  if ((await response.text()) !== "valid") throw new Error("invalid provider body");
+  if ((await response.text()) !== "valid")
+    throw new Error("invalid provider body");
 };
 
 async function expireCache(dir: string): Promise<void> {
   const [file] = await readdir(dir);
   expect(file).toBeDefined();
   const cacheFile = path.join(dir, file!);
-  const cached = JSON.parse(await readFile(cacheFile, "utf-8")) as { storedAt: number };
+  const cached = JSON.parse(await readFile(cacheFile, "utf-8")) as {
+    storedAt: number;
+  };
   cached.storedAt = 0;
   await writeFile(cacheFile, JSON.stringify(cached));
 }
@@ -41,41 +59,50 @@ describe("Fetcher cache", (): void => {
   test.each([
     { headers: { "User-Agent": "clash.meta" }, age: DAY_MS / 2 },
     { headers: { "User-Agent": "clash.meta" }, age: DAY_MS + 1 },
-    { headers: [["User-Agent", "clash.meta"]] as [string, string][], age: DAY_MS / 2 },
-    { headers: [["User-Agent", "clash.meta"]] as [string, string][], age: DAY_MS + 1 },
-  ])("reads safe legacy cache %# without renewing its age or date", async ({ headers, age }) => {
-    await withCache(async (dir) => {
-      const url = "https://example.test/sub";
-      const options: Options = { headers };
-      const key = `${createHash("sha256")
-        .update(JSON.stringify({ input: url, options }))
-        .digest("hex")}.json`;
-      const storedAt = Date.now() - age;
-      const date = "Mon, 01 Jan 2024 12:00:00 GMT";
-      const contents = JSON.stringify({
-        body: "valid",
-        storedAt,
-        init: { headers: { Date: date } },
+    {
+      headers: [["User-Agent", "clash.meta"]] as [string, string][],
+      age: DAY_MS / 2,
+    },
+    {
+      headers: [["User-Agent", "clash.meta"]] as [string, string][],
+      age: DAY_MS + 1,
+    },
+  ])(
+    "reads safe legacy cache %# without renewing its age or date",
+    async ({ headers, age }) => {
+      await withCache(async (dir) => {
+        const url = "https://example.test/sub";
+        const options: Options = { headers };
+        const key = `${createHash("sha256")
+          .update(JSON.stringify({ input: url, options }))
+          .digest("hex")}.json`;
+        const storedAt = Date.now() - age;
+        const date = "Mon, 01 Jan 2024 12:00:00 GMT";
+        const contents = JSON.stringify({
+          body: "valid",
+          storedAt,
+          init: { headers: { Date: date } },
+        });
+        await writeFile(path.join(dir, key), contents);
+        let calls = 0;
+        const fetcher = new Fetcher(
+          kyFrom(() => {
+            calls++;
+            throw new Error("offline");
+          }),
+          dir,
+          validateYaml,
+        );
+        const response = await fetcher.fetch(url, options);
+        expect(await response.text()).toBe("valid");
+        expect(response.headers.get("date")).toBe(date);
+        expect(isStaleResponse(response)).toBe(age >= DAY_MS);
+        expect(calls).toBe(age >= DAY_MS ? 1 : 0);
+        expect(await readFile(path.join(dir, key), "utf-8")).toBe(contents);
+        expect(await readdir(dir)).toEqual([key]);
       });
-      await writeFile(path.join(dir, key), contents);
-      let calls = 0;
-      const fetcher = new Fetcher(
-        kyFrom(async () => {
-          calls++;
-          throw new Error("offline");
-        }),
-        dir,
-        validateYaml,
-      );
-      const response = await fetcher.fetch(url, options);
-      expect(await response.text()).toBe("valid");
-      expect(response.headers.get("date")).toBe(date);
-      expect(isStaleResponse(response)).toBe(age >= DAY_MS);
-      expect(calls).toBe(age >= DAY_MS ? 1 : 0);
-      expect(await readFile(path.join(dir, key), "utf-8")).toBe(contents);
-      expect(await readdir(dir)).toEqual([key]);
-    });
-  });
+    },
+  );
 
   test("writes and prefers the new key after a successful legacy refresh", async () => {
     await withCache(async (dir) => {
@@ -92,7 +119,7 @@ describe("Fetcher cache", (): void => {
       await writeFile(path.join(dir, key), contents);
       let calls = 0;
       const fetcher = new Fetcher(
-        kyFrom(async () => {
+        kyFrom(() => {
           calls++;
           return new Response("new");
         }),
@@ -115,17 +142,25 @@ describe("Fetcher cache", (): void => {
           return {};
         }
       }
-      const first: Options = { headers: new LegacyHeaders({ Authorization: "first-secret" }) };
-      const second: Options = { headers: new LegacyHeaders({ Authorization: "second-secret" }) };
+      const first: Options = {
+        headers: new LegacyHeaders({ Authorization: "first-secret" }),
+      };
+      const second: Options = {
+        headers: new LegacyHeaders({ Authorization: "second-secret" }),
+      };
       expect(JSON.stringify(first)).toBe(JSON.stringify(second));
       const key = `${createHash("sha256")
         .update(JSON.stringify({ input: url, options: first }))
         .digest("hex")}.json`;
-      const contents = JSON.stringify({ body: "valid", storedAt: Date.now(), init: {} });
+      const contents = JSON.stringify({
+        body: "valid",
+        storedAt: Date.now(),
+        init: {},
+      });
       await writeFile(path.join(dir, key), contents);
       let calls = 0;
       const fetcher = new Fetcher(
-        kyFrom(async () => {
+        kyFrom(() => {
           calls++;
           throw new Error("offline");
         }),
@@ -142,7 +177,7 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir: string): Promise<void> => {
       const cacheDir = path.join(dir, "cache");
       const fetcher = new Fetcher(
-        kyFrom(async (): Promise<Response> => new Response("valid")),
+        kyFrom(() => new Response("valid")),
         cacheDir,
       );
       await fetcher.fetch("https://example.test/sub");
@@ -164,7 +199,7 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir: string): Promise<void> => {
       const cacheDir = path.join(dir, "cache");
       const fetcher = new Fetcher(
-        kyFrom(async (): Promise<Response> => new Response("valid")),
+        kyFrom(() => new Response("valid")),
         cacheDir,
       );
       await fetcher.fetch("https://example.test/sub");
@@ -185,7 +220,9 @@ describe("Fetcher cache", (): void => {
 
   test("redacts credentials, paths, and queries from log labels", (): void => {
     expect(
-      formatUrlForLog("https://username:password@example.test/private/token?secret=value"),
+      formatUrlForLog(
+        "https://username:password@example.test/private/token?secret=value",
+      ),
     ).toBe("https://example.test");
   });
 
@@ -194,7 +231,7 @@ describe("Fetcher cache", (): void => {
       let calls = 0;
       const fetcher = new Fetcher(
         kyFrom(
-          async (): Promise<Response> =>
+          () =>
             new Response(`valid-${++calls}`, {
               headers: { Date: "Thu, 01 Jan 1970 00:00:00 GMT" },
             }),
@@ -215,14 +252,16 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir: string): Promise<void> => {
       const fetcher = new Fetcher(
         kyFrom(
-          async (): Promise<Response> => new Response("valid", { headers: { Date: "not-a-date" } }),
+          () => new Response("valid", { headers: { Date: "not-a-date" } }),
         ),
         dir,
       );
 
       const response = await fetcher.fetch("https://example.test/sub");
 
-      expect(Number.isFinite(Date.parse(response.headers.get("Date")!))).toBe(true);
+      expect(Number.isFinite(Date.parse(response.headers.get("Date")!))).toBe(
+        true,
+      );
     });
   });
 
@@ -235,22 +274,23 @@ describe("Fetcher cache", (): void => {
         const date = "Mon, 01 Jan 2024 12:00:00 GMT";
         const userinfo = "upload=1; download=2; total=100";
         const fetcher = new Fetcher(
-          ky.create({
-            retry: 0,
-            fetch: async (): Promise<Response> => {
-              calls++;
-              if (upstream.fail) {
-                if (failure === "network") throw new TypeError("offline");
-                return new Response("unavailable", { status: 503 });
-              }
-              return new Response("valid", {
-                headers: { Date: date, "Subscription-Userinfo": userinfo },
-              });
-            },
+          kyFrom(() => {
+            calls++;
+            if (upstream.fail) {
+              if (failure === "network") throw new TypeError("offline");
+              return new Response("unavailable", { status: 503 });
+            }
+            return new Response("valid", {
+              headers: { Date: date, "Subscription-Userinfo": userinfo },
+            });
           }),
           dir,
         );
-        await fetcher.fetch("https://example.test/sub", undefined, validateYaml);
+        await fetcher.fetch(
+          "https://example.test/sub",
+          undefined,
+          validateYaml,
+        );
         await expireCache(dir);
         const [file] = await readdir(dir);
         const cacheFile = path.join(dir, file!);
@@ -258,7 +298,11 @@ describe("Fetcher cache", (): void => {
         upstream.fail = true;
 
         for (let attempt = 0; attempt < 2; attempt++) {
-          const response = await fetcher.fetch("https://example.test/sub", undefined, validateYaml);
+          const response = await fetcher.fetch(
+            "https://example.test/sub",
+            undefined,
+            validateYaml,
+          );
 
           expect(isStaleResponse(response)).toBe(true);
           expect(await response.text()).toBe("valid");
@@ -269,10 +313,18 @@ describe("Fetcher cache", (): void => {
         expect(calls).toBe(3);
 
         upstream.fail = false;
-        const refreshed = await fetcher.fetch("https://example.test/sub", undefined, validateYaml);
+        const refreshed = await fetcher.fetch(
+          "https://example.test/sub",
+          undefined,
+          validateYaml,
+        );
         expect(isStaleResponse(refreshed)).toBe(false);
         expect(await readFile(cacheFile, "utf-8")).not.toBe(before);
-        const cached = await fetcher.fetch("https://example.test/sub", undefined, validateYaml);
+        const cached = await fetcher.fetch(
+          "https://example.test/sub",
+          undefined,
+          validateYaml,
+        );
         expect(isStaleResponse(cached)).toBe(false);
         expect(calls).toBe(4);
       });
@@ -283,7 +335,7 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir: string): Promise<void> => {
       const upstream = { fail: false };
       const fetcher = new Fetcher(
-        kyFrom(async (): Promise<Response> => {
+        kyFrom(() => {
           if (upstream.fail) throw new Error("offline");
           return new Response("valid");
         }),
@@ -304,7 +356,7 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir: string): Promise<void> => {
       const upstream = { fail: false };
       const fetcher = new Fetcher(
-        kyFrom(async (): Promise<Response> => {
+        kyFrom(() => {
           if (upstream.fail) throw new Error("offline");
           return new Response("malformed");
         }),
@@ -325,8 +377,10 @@ describe("Fetcher cache", (): void => {
       const upstream = { body: "valid" };
       const fetcher = new Fetcher(
         kyFrom(
-          async (): Promise<Response> =>
-            new Response(upstream.body, { headers: { Date: "Thu, 01 Jan 1970 00:00:00 GMT" } }),
+          () =>
+            new Response(upstream.body, {
+              headers: { Date: "Thu, 01 Jan 1970 00:00:00 GMT" },
+            }),
         ),
         dir,
       );
@@ -336,7 +390,11 @@ describe("Fetcher cache", (): void => {
       const cacheFile = path.join(dir, file!);
       const before = await readFile(cacheFile, "utf-8");
       upstream.body = "malformed";
-      const response = await fetcher.fetch("https://example.test/sub", undefined, validateYaml);
+      const response = await fetcher.fetch(
+        "https://example.test/sub",
+        undefined,
+        validateYaml,
+      );
       expect(isStaleResponse(response)).toBe(true);
       expect(await response.text()).toBe("valid");
       expect(await readFile(cacheFile, "utf-8")).toBe(before);
@@ -351,14 +409,18 @@ describe("Fetcher cache", (): void => {
       const clock = spyOn(Date, "now").mockImplementation(() => now);
       try {
         const fetcher = new Fetcher(
-          kyFrom(async () => new Response(String(++calls))),
+          kyFrom(() => new Response(String(++calls))),
           dir,
         );
         await fetcher.fetch("https://example.test/sub");
         now += DAY_MS - 1;
-        expect(await (await fetcher.fetch("https://example.test/sub")).text()).toBe("1");
+        expect(
+          await (await fetcher.fetch("https://example.test/sub")).text(),
+        ).toBe("1");
         now++;
-        expect(await (await fetcher.fetch("https://example.test/sub")).text()).toBe("2");
+        expect(
+          await (await fetcher.fetch("https://example.test/sub")).text(),
+        ).toBe("2");
         expect(calls).toBe(2);
       } finally {
         clock.mockRestore();
@@ -370,7 +432,7 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir): Promise<void> => {
       let calls = 0;
       const fetcher = new Fetcher(
-        kyFrom(async () => {
+        kyFrom(() => {
           calls++;
           return new Response("valid");
         }),
@@ -378,15 +440,17 @@ describe("Fetcher cache", (): void => {
         validateYaml,
       );
       const responses = await Promise.all(
-        Array.from({ length: 8 }, () => fetcher.fetch("https://example.test/sub")),
+        Array.from({ length: 8 }, () =>
+          fetcher.fetch("https://example.test/sub"),
+        ),
       );
       expect(calls).toBe(1);
-      expect(await Promise.all(responses.map((response) => response.text()))).toEqual(
-        Array(8).fill("valid"),
-      );
+      expect(
+        await Promise.all(responses.map((response) => response.text())),
+      ).toEqual(Array<string>(8).fill("valid"));
       await expireCache(dir);
       const failing = new Fetcher(
-        kyFrom(async () => {
+        kyFrom(() => {
           calls++;
           throw new Error("offline");
         }),
@@ -399,10 +463,9 @@ describe("Fetcher cache", (): void => {
       ]);
       expect(calls).toBe(2);
       expect(stale.every(isStaleResponse)).toBe(true);
-      expect(await Promise.all(stale.map((response) => response.text()))).toEqual([
-        "valid",
-        "valid",
-      ]);
+      expect(
+        await Promise.all(stale.map((response) => response.text())),
+      ).toEqual(["valid", "valid"]);
     });
   });
 
@@ -410,7 +473,7 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir): Promise<void> => {
       let calls = 0;
       const fetcher = new Fetcher(
-        kyFrom(async () => new Response(String(++calls))),
+        kyFrom(() => new Response(String(++calls))),
         dir,
       );
       const first = await fetcher.fetch("https://example.test/sub", {
@@ -427,12 +490,14 @@ describe("Fetcher cache", (): void => {
   test("propagates network failures without a cache", async (): Promise<void> => {
     await withCache(async (dir: string): Promise<void> => {
       const fetcher = new Fetcher(
-        kyFrom(async (): Promise<Response> => {
+        kyFrom(() => {
           throw new Error("offline");
         }),
         dir,
       );
-      await expect(fetcher.fetch("https://example.test/sub")).rejects.toThrow("offline");
+      await expect(fetcher.fetch("https://example.test/sub")).rejects.toThrow(
+        "offline",
+      );
     });
   });
 
@@ -440,7 +505,7 @@ describe("Fetcher cache", (): void => {
     await withCache(async (dir: string): Promise<void> => {
       let calls = 0;
       const fetcher = new Fetcher(
-        kyFrom(async (): Promise<Response> => {
+        kyFrom(() => {
           calls++;
           return new Response("malformed");
         }),

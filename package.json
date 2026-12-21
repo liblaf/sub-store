@@ -22,7 +22,8 @@
     "sub-store": "./dist/sub-store.js"
   },
   "files": [
-    "dist"
+    "dist/sub-store.js",
+    "dist/sub-store.js.map"
   ],
   "type": "module",
   "exports": {
@@ -37,16 +38,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "bunup",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
+    "build": "bun build ./cli/bin/sub-store.ts --target=bun --packages=external --check --minify --sourcemap=linked --outdir=dist",
     "generate-types": "wrangler types 'worker/worker-configuration.d.ts'",
-    "lint": "oxlint",
-    "lint:fix": "oxlint --fix",
     "prepack": "bun run build",
     "prepare": "bun run generate-types",
-    "test": "bun test",
-    "type-check": "tsc --noEmit",
     "update": "bun update --latest && bun install"
   },
   "dependencies": {
@@ -60,13 +55,9 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@liblaf/config": "0.3.2",
-    "@types/bun": "1.4.5",
-    "bunup": "0.16.32",
+    "@tsconfig/bun": "1.0.12",
+    "@types/bun": "1.5.0",
     "hono": "5.0.0",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
     "wrangler": "4.172.1"
   },

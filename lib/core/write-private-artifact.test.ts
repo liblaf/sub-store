@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -10,7 +19,9 @@ const artifact = {
   metadata: { headers: { "Subscription-Userinfo": "upload=1" } },
 };
 
-async function withTemporaryDirectory(testCase: (dir: string) => Promise<void>): Promise<void> {
+async function withTemporaryDirectory(
+  testCase: (dir: string) => Promise<void>,
+): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), "sub-store-artifact-"));
   try {
     await testCase(dir);
@@ -27,7 +38,9 @@ describe("writePrivateArtifact", (): void => {
       await writePrivateArtifact(output, artifact);
 
       expect((await stat(path.dirname(output))).mode & 0o777).toBe(0o700);
-      expect((await stat(path.dirname(path.dirname(output)))).mode & 0o777).toBe(0o700);
+      expect(
+        (await stat(path.dirname(path.dirname(output)))).mode & 0o777,
+      ).toBe(0o700);
       expect((await stat(output)).mode & 0o777).toBe(0o600);
       expect((await stat(`${output}.metadata.json`)).mode & 0o777).toBe(0o600);
     });
@@ -40,7 +53,9 @@ describe("writePrivateArtifact", (): void => {
       await mkdir(outputDir);
       await chmod(outputDir, 0o755);
       await writeFile(output, "old artifact", { mode: 0o644 });
-      await writeFile(`${output}.metadata.json`, "old metadata", { mode: 0o644 });
+      await writeFile(`${output}.metadata.json`, "old metadata", {
+        mode: 0o644,
+      });
       await chmod(output, 0o644);
       await chmod(`${output}.metadata.json`, 0o644);
 
