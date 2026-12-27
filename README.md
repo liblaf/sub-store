@@ -77,9 +77,14 @@ Profiles keep static proxies and native groups. Their provider URLs point to `GE
 
 The Worker applies optional common-affix stripping, ordered `override.proxy-name` replacements, prefixes and suffixes to a copy. It rewrites provider-local `dialer-proxy` references, applies `override.skip-cert-verify` if configured and filters the result with `filter`, `exclude-filter` and `exclude-type`. Keep final proxy names unique.
 
-Provider responses use the basename of `path` as the download filename. They include the same 24-hour interval and a `Profile-Web-Page-Url` from `__sub-store.web-page-url` or the project homepage. A valid upstream `Date` is preserved. Otherwise the Worker uses the snapshot time.
+Provider responses use the basename of `path` as the download filename and the same 24-hour interval. The Worker preserves a valid upstream `Date` and otherwise uses the snapshot time.
 
-When available, `Subscription-Userinfo` carries usage and expiry. If the upstream has no usable traffic header, optional `__sub-store.bwcounter` supplies `download` and `total` in bytes. The monthly reset day is separate from expiry. The JSON `Sub-Store-Status` header includes `fetchedAt`, `stale`, `usageStale` and the optional `resetDayOfMonth`. A provider HEAD reads saved metadata without contacting the upstream. The `stale` flag indicates fallback during a GET.
+Both provider types save the upstream `Profile-Web-Page-Url` and `Subscription-Userinfo` values with the snapshot. The Worker forwards them unchanged, including any query parameters and custom traffic fields. Anyone with the provider URL can read those values.
+
+- When `Profile-Web-Page-Url` is absent, the Worker uses `__sub-store.web-page-url` or the project homepage.
+- Only when `Subscription-Userinfo` is absent does the optional `__sub-store.bwcounter` supply `download` and `total` in bytes. The monthly reset day is separate from expiry.
+
+The JSON `Sub-Store-Status` header includes `fetchedAt`, `stale`, `usageStale` and the optional `resetDayOfMonth`. A provider HEAD reads saved metadata without contacting the upstream. The `stale` flag indicates fallback during a GET.
 
 ## Worker setup
 

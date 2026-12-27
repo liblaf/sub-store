@@ -19,6 +19,8 @@ const fixedId = "0123456789ABCDEFGHJK";
 const fileId = "0123456789ABCDEFGHJM";
 const profileId = "0123456789ABCDEFGHJN";
 const temporary = "https://127.0.0.1:1111/secret-once";
+const webPage = "https://Portal.example.test:443";
+const userinfo = "total=6;  upload=01; download=2; vendor=bonus";
 const providers = {
   Fixed: {
     type: "http",
@@ -43,7 +45,9 @@ const body = `#SUBSCRIBED ${temporary}\nproxies: [{name: Node, type: direct}]\nr
 function subscription() {
   return new Response(body, {
     headers: {
-      "Subscription-Userinfo": "upload=1; download=2; total=6",
+      "Profile-Web-Page-Url": webPage,
+      "Subscription-Userinfo": userinfo,
+      "Set-Cookie": "private-upstream-cookie",
       Date: "Wed, 01 Jan 2020 00:00:00 GMT",
     },
   });
@@ -138,12 +142,16 @@ test("update publishes native references with private raw snapshots and no ephem
   expect(local?.pending).toBe(false);
   expect(local?.snapshot).toMatchObject({
     proxies: [{ name: "Node", type: "direct" }],
-    userinfo: { upload: 1, download: 2, total: 6 },
+    profileWebPageUrl: webPage,
+    userinfo,
   });
   expect((await fs.stat(localPath())).mode & 0o777).toBe(0o600);
   expect((await fs.stat(path.dirname(localPath()))).mode & 0o777).toBe(0o700);
   expect(await fs.readFile(localPath(), "utf8")).not.toContain(temporary);
   expect([...entries.values()].join(" ")).not.toContain(temporary);
+  expect([...entries.values()].join(" ")).not.toContain(
+    "private-upstream-cookie",
+  );
   expect(messages.join(" ")).not.toContain(temporary);
   const response = await app.request(
     `/subs/${profileId}/stash.yaml`,
@@ -166,9 +174,9 @@ test("update publishes native references with private raw snapshots and no ephem
     "proxies.0.name",
     "[File] Node",
   );
-  expect(document.headers.get("Subscription-Userinfo")).toBe(
-    "upload=1; download=2; total=6",
-  );
+  expect(document.headers.get("Profile-Web-Page-Url")).toBe(webPage);
+  expect(document.headers.get("Subscription-Userinfo")).toBe(userinfo);
+  expect(document.headers.has("Set-Cookie")).toBe(false);
 });
 
 test("empty input and failed HTTP updates preserve both snapshots while allowing definition changes", async () => {
@@ -203,7 +211,7 @@ test("empty input and failed HTTP updates preserve both snapshots while allowing
 });
 
 test("a failed upload is retried from disk without a second single-use request", async () => {
-  const { ui, sources, failUpload, messages, entries } = fixture();
+  const { ui, sources, failUpload, messages, entries, env } = fixture();
   failUpload();
   expect(await update(root, settings, ui)).toEqual({
     updated: 1,
@@ -229,6 +237,13 @@ test("a failed upload is retried from disk without a second single-use request",
     snapshot: previous!.snapshot,
     pending: false,
   });
+  const head = await app.request(
+    `/proxy-providers/${fileId}/mihomo.yaml`,
+    { method: "HEAD" },
+    env,
+  );
+  expect(head.headers.get("Profile-Web-Page-Url")).toBe(webPage);
+  expect(head.headers.get("Subscription-Userinfo")).toBe(userinfo);
 });
 
 test("uninitialized file providers block only affected profiles", async () => {

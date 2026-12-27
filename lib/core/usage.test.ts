@@ -1,15 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { usageFromHeader, usageToHeader } from "./usage";
+import { usageToHeader } from "./usage";
 
 describe("Subscription-Userinfo", (): void => {
-  test("keeps only finite nonnegative recognized fields", (): void => {
-    expect(
-      usageFromHeader(
-        "download=2; upload=1; total=3; expire=4; ignored=5; negative=-1; nan=NaN; bad=1x",
-      ),
-    ).toEqual({ download: 2, upload: 1, total: 3, expire: 4 });
-    expect(usageFromHeader("ignored=1; total=NaN")).toBeUndefined();
+  test("passes an opaque upstream field through unchanged", () => {
+    const header = "total=9007199254740993; quota=extra; upload=0001";
+    expect(usageToHeader(header)).toBe(header);
   });
 
   test("serializes headers in protocol order and maps bwcounter usage without expiry", (): void => {

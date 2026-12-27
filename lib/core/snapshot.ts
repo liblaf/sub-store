@@ -4,7 +4,7 @@ import { DiagnosticError, parseSchema, parseYaml } from "@/lib/diagnostics";
 import { prepareProviderProxies } from "@/lib/pipeline/provider";
 
 import { HTTP_URL_SCHEMA, type Provider } from "./provider";
-import { BWCOUNTER_SCHEMA, usageFromHeader, USERINFO_SCHEMA } from "./usage";
+import { BWCOUNTER_SCHEMA, USERINFO_SCHEMA } from "./usage";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const PROXY_SCHEMA = z.looseObject({
@@ -14,11 +14,14 @@ export const PROXY_SCHEMA = z.looseObject({
 export type NativeProxy = z.infer<typeof PROXY_SCHEMA>;
 
 const subscription = z.object({ proxies: z.array(PROXY_SCHEMA).min(1) });
+// Uploaded and locally saved values must be safe to set as a single HTTP field.
+const headerValue = z.string().regex(/^[\t\x20-\x7e\x80-\xff]*$/);
 export const SNAPSHOT_SCHEMA = z.strictObject({
   ...subscription.shape,
   fetchedAt: z.iso.datetime(),
   date: z.string().refine(isHttpDate).optional(),
-  userinfo: USERINFO_SCHEMA.optional(),
+  profileWebPageUrl: headerValue.optional(),
+  userinfo: z.union([headerValue, USERINFO_SCHEMA]).optional(),
   resetDayOfMonth: z.int().min(1).max(31).optional(),
   usageStale: z.boolean().optional(),
 });
@@ -92,10 +95,12 @@ export async function fetchSnapshot(
     proxies,
     fetchedAt: new Date().toISOString(),
     date: date && isHttpDate(date) ? date : undefined,
-    userinfo: usageFromHeader(response.headers.get("Subscription-Userinfo")),
+    profileWebPageUrl:
+      response.headers.get("Profile-Web-Page-Url") ?? undefined,
+    userinfo: response.headers.get("Subscription-Userinfo") ?? undefined,
   };
   const counterUrl = provider["__sub-store"].bwcounter;
-  if (!snapshot.userinfo && counterUrl) {
+  if (snapshot.userinfo === undefined && counterUrl) {
     try {
       const counter = BWCOUNTER_SCHEMA.parse(
         JSON.parse((await download(counterUrl)).body),

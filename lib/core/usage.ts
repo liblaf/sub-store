@@ -14,28 +14,8 @@ export const BWCOUNTER_SCHEMA = z.object({
   bw_reset_day_of_month: z.int().min(1).max(31),
 });
 
-export function usageFromHeader(
-  header: string | null,
-): SubscriptionUserinfo | undefined {
-  if (!header) return undefined;
-  const usage: SubscriptionUserinfo = {};
-  for (const part of header.split(";")) {
-    const [key, value, ...rest] = part.trim().split(/\s*=\s*/);
-    if (
-      !key ||
-      !Object.hasOwn(USERINFO_SCHEMA.shape, key) ||
-      !value ||
-      rest.length
-    )
-      continue;
-    const amount = Number(value);
-    if (Number.isFinite(amount) && amount >= 0)
-      usage[key as keyof SubscriptionUserinfo] = amount;
-  }
-  return Object.keys(usage).length ? usage : undefined;
-}
-
-export function usageToHeader(usage: SubscriptionUserinfo): string {
+export function usageToHeader(usage: string | SubscriptionUserinfo): string {
+  if (typeof usage === "string") return usage;
   return (["upload", "download", "total", "expire"] as const)
     .flatMap((key) =>
       usage[key] === undefined ? [] : [`${key}=${usage[key]}`],

@@ -38,6 +38,8 @@ const key = `snapshots/${id}`;
 const upstream =
   "proxies: [{name: New, type: direct}]\nrules: ['MATCH,REJECT']\n";
 const date = "Wed, 01 Jan 2020 00:00:00 GMT";
+const webPage = "https://Account.Example.test:443?lang=zh%2fCN";
+const userinfo = "total=9007199254740993;  plan=beta; download=00012; upload=1";
 
 function put(env: Env, body: unknown, auth = token) {
   return app.request(
@@ -68,6 +70,17 @@ test("provider upload authenticates early and rejects malformed or mismatched da
     },
     { provider: file, snapshot: { ...snapshot, proxies: [] } },
     { provider: file, snapshot: { ...snapshot, date: "invalid date" } },
+    {
+      provider: file,
+      snapshot: {
+        ...snapshot,
+        profileWebPageUrl: "https://example.test\r\nX-Test: 1",
+      },
+    },
+    {
+      provider: file,
+      snapshot: { ...snapshot, userinfo: "total=1\nX-Test: 1" },
+    },
     { provider: file, snapshot: { ...snapshot, ephemeralUrl: "private" } },
     { provider: { ...file, filter: "never" }, snapshot },
   ])
@@ -113,7 +126,7 @@ test("file uses stored raw nodes, changing the override never requires an upstre
   expect(request).not.toHaveBeenCalled();
 });
 
-test("HTTP refreshes on every GET and keeps the last valid raw response on failure", async () => {
+test("HTTP preserves both upstream headers on GET, HEAD and fallback", async () => {
   const { env, entries } = createEnv({ token });
   await put(env, { provider: remote, snapshot });
   const request = spyOn(globalThis, "fetch")
@@ -121,7 +134,8 @@ test("HTTP refreshes on every GET and keeps the last valid raw response on failu
       new Response(upstream, {
         headers: {
           Date: date,
-          "Subscription-Userinfo": "download=12; total=21; expire=9988",
+          "profile-web-page-url": webPage,
+          "subscription-userinfo": userinfo,
           "Set-Cookie": "secret",
         },
       }),
@@ -144,9 +158,11 @@ test("HTTP refreshes on every GET and keeps the last valid raw response on failu
   expect(sent.has("Authorization")).toBe(false);
   expect(result.headers.has("Set-Cookie")).toBe(false);
   expect(result.headers.get("Date")).toBe(date);
-  expect(result.headers.get("Subscription-Userinfo")).toBe(
-    "download=12; total=21; expire=9988",
-  );
+  expect(result.headers.get("Profile-Web-Page-Url")).toBe(webPage);
+  expect(result.headers.get("Subscription-Userinfo")).toBe(userinfo);
+  const head = await app.request(getPath, { method: "HEAD" }, env);
+  expect(head.headers.get("Profile-Web-Page-Url")).toBe(webPage);
+  expect(head.headers.get("Subscription-Userinfo")).toBe(userinfo);
   const body = await result.text();
   expect(YAML.parse(body)).toEqual({
     proxies: [{ name: "[Demo] New", type: "direct" }],
@@ -159,6 +175,8 @@ test("HTTP refreshes on every GET and keeps the last valid raw response on failu
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(body);
     expect(response.headers.get("Date")).toBe(date);
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe(webPage);
+    expect(response.headers.get("Subscription-Userinfo")).toBe(userinfo);
     expect(JSON.parse(response.headers.get("Sub-Store-Status")!)).toMatchObject(
       { stale: true, fetchedAt: saved.fetchedAt },
     );
@@ -166,6 +184,23 @@ test("HTTP refreshes on every GET and keeps the last valid raw response on failu
   }
   expect(request).toHaveBeenCalledTimes(5);
 });
+
+test.each(["ignored=1; total=NaN", "vendor-quota=unlimited", ""])(
+  "a present Subscription-Userinfo header (%s) takes precedence over bwcounter",
+  async (value) => {
+    const { env } = createEnv({ token });
+    await put(env, { provider: remote });
+    const request = spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(upstream, { headers: { "Subscription-Userinfo": value } }),
+    );
+    const response = await app.request(getPath, undefined, env);
+    expect(response.headers.get("Subscription-Userinfo")).toBe(value);
+    expect(response.headers.get("Profile-Web-Page-Url")).toBe(
+      file["__sub-store"]["web-page-url"],
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
 
 test("bwcounter supplies only download and total, keeping its monthly reset separate", async () => {
   const { env } = createEnv({ token });
@@ -175,7 +210,7 @@ test("bwcounter supplies only download and total, keeping its monthly reset sepa
       new Response(upstream, {
         headers: {
           Date: "bad",
-          "Subscription-Userinfo": "ignored=1; total=NaN",
+          "Profile-Web-Page-Url": webPage,
         },
       }),
     )
@@ -189,6 +224,7 @@ test("bwcounter supplies only download and total, keeping its monthly reset sepa
   const response = await app.request(getPath, undefined, env);
   expect(response.status).toBe(200);
   expect(request.mock.calls[1]![0]).toBe(remote["__sub-store"].bwcounter);
+  expect(response.headers.get("Profile-Web-Page-Url")).toBe(webPage);
   expect(response.headers.get("Subscription-Userinfo")).toBe(
     "download=50; total=200",
   );
