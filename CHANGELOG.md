@@ -9,6 +9,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Conventional Changelog](https://github.com/conventional-changelog/conventional-changelog-config-spec/blob/master/versions/2.2.0/README.md),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.8.0](https://github.com/liblaf/sub-store/releases/tag/v0.8.0) - 2026-12-27
+
+### 💥 BREAKING CHANGES
+
+- **\[breaking\]** serve native proxy providers and sync them with sub-store update - [4b101b7](https://github.com/liblaf/sub-store/commit/4b101b783c5ac4ced0e588cc2cf664bc472febdd) by [@liblaf](https://github.com/liblaf)
+
+### ✨ Features
+
+- **(cli)** support native proxy provider mappings in profiles - [33c5cd2](https://github.com/liblaf/sub-store/commit/33c5cd2d6ece4dcff765bb2b5f9f129ea102853c) by [@liblaf](https://github.com/liblaf)
+- **\[breaking\]** serve native proxy providers and sync them with sub-store update - [4b101b7](https://github.com/liblaf/sub-store/commit/4b101b783c5ac4ced0e588cc2cf664bc472febdd) by [@liblaf](https://github.com/liblaf)
+
+### 🐛 Bug Fixes
+
+- forward upstream provider homepage and traffic headers unchanged - [d974875](https://github.com/liblaf/sub-store/commit/d9748759241bacbd323aa831f94a6e4291e0f85c) by [@liblaf](https://github.com/liblaf)
+- omit Profile-Web-Page-Url when absent upstream - [59daa61](https://github.com/liblaf/sub-store/commit/59daa619f612ac7ce5e5ffe1111d68de770c0c21) by [@liblaf](https://github.com/liblaf)
+
+### ❤️ Contributors
+
+- [@liblaf](https://github.com/liblaf)
+- [@liblaf-copier\[bot\]](https://github.com/apps/liblaf-copier)
+- [@renovate\[bot\]](https://github.com/apps/renovate)
+- [@pre-commit-ci\[bot\]](https://github.com/apps/pre-commit-ci) made their first contribution in [\#16](https://github.com/liblaf/sub-store/pull/16)
+
 ## [v0.7.2](https://github.com/liblaf/sub-store/releases/tag/v0.7.2) - 2026-12-21
 
 ### ✨ Features
@@ -18,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ❤️ Contributors
 
+- [@liblaf-ci\[bot\]](https://github.com/apps/liblaf-ci) made their first contribution in [\#373](https://github.com/liblaf/sub-store/pull/373)
 - [@liblaf](https://github.com/liblaf)
 - [@renovate\[bot\]](https://github.com/apps/renovate)
 - [@liblaf-copier\[bot\]](https://github.com/apps/liblaf-copier)
