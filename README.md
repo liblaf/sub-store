@@ -39,9 +39,27 @@ The default location is `$XDG_CONFIG_HOME/sub-store` or `~/.config/sub-store`. T
 
 1. Copy [config.example.toml](config.example.toml) to `config.toml`. Set `[publish].base-url` to your Worker origin and `[publish].token` to its upload secret. The default origin is `https://subs.liblaf.me`. Use HTTPS except for local loopback development.
 2. Copy [proxy-providers.example.yaml](proxy-providers.example.yaml) to `proxy-providers.yaml`. Give each provider a unique ID and a distinct YAML path relative to the configuration folder. Keep fixed URLs and request headers private. Omit `url` for file providers.
-3. Copy [profile.example.yaml](profile.example.yaml) into `profiles/`. Set `__sub-store.id` and `__sub-store.target`. List the providers you want to share under `proxy-providers`, then reference their names in group `use` lists. Profiles can share an ID across different targets.
+3. Copy [profile.example.yaml](profile.example.yaml) into `profiles/`. Set `__sub-store.id` and `__sub-store.target`. Select providers under `proxy-providers`, then reference their names in group `use` lists. Profiles can share an ID across different targets.
 
 Generate a fresh ID for every example placeholder with `bun -e 'console.log(crypto.randomUUID())'`. Existing 20-character uppercase Crockford Base32 IDs also work. Anyone with a subscription URL can read the corresponding profile and its provider URLs. Keep the config folder private and ignore `/proxy-providers/` in Git.
+
+### Select providers in a profile
+
+Use a name list such as `proxy-providers: [Fixed, Manual]` to generate client settings from the registry. The CLI uses each provider's path and a daily refresh interval. It sets `type: http` and `proxy: DIRECT` for Mihomo.
+
+You can also write a native mapping to control client settings per profile. This Mihomo example refreshes the saved snapshot of `Manual` every six hours.
+
+```yaml
+proxy-providers:
+  Manual:
+    type: http
+    url: https://subs.liblaf.me/proxy-providers/00000000-0000-4000-8000-000000000003/mihomo.yaml
+    path: ./proxy-providers/Manual.yaml
+    interval: 21600
+    proxy: DIRECT
+```
+
+Use the same name as in `proxy-providers.yaml`. Replace the example URL with your Worker origin and the provider's ID. The CLI checks that URL before prompting for temporary links. It preserves native client settings, including fields supplied by YAML merge keys. For Stash, use the same URL with its native provider options. Keep upstream URLs and credentials in the registry because clients can read the published mapping.
 
 ## Update subscriptions
 
@@ -73,7 +91,7 @@ GET /subs/<profile-id>/mihomo.yaml
 GET /subs/<profile-id>/stash.yaml
 ```
 
-Profiles keep static proxies and native groups. Their provider URLs point to `GET /proxy-providers/<provider-id>/mihomo.yaml` with a refresh interval of 86,400 seconds. Both clients consume the same YAML `proxies` list. Mihomo downloads providers via `DIRECT` to avoid a dependency on the proxies being refreshed. Stash receives explicit `use` lists for groups that select all providers.
+Profiles keep static proxies and native groups. Both clients download the same YAML `proxies` list from `GET /proxy-providers/<provider-id>/mihomo.yaml`. Stash receives explicit `use` lists for groups that select all providers.
 
 The Worker applies optional common-affix stripping, ordered `override.proxy-name` replacements, prefixes and suffixes to a copy. It rewrites provider-local `dialer-proxy` references, applies `override.skip-cert-verify` if configured and filters the result with `filter`, `exclude-filter` and `exclude-type`. Keep final proxy names unique.
 
@@ -99,6 +117,6 @@ Worker reads use independent KV keys for definitions, snapshots and profiles. [W
 
 ## Migration from static profiles
 
-Move upstream definitions into the shared registry. Replace the mapping in each profile with a list of provider names. Remove groups that reference `$info` and any profile-level header overrides. Use a YAML subscription for each provider. The old mixed-format converter, 24-hour URL cache, generated Info proxies and combined traffic header have been removed.
+Move upstream definitions into the shared registry. In each profile, list the provider names or point each native provider at its Worker URL. Remove groups that reference `$info` and any profile-level header overrides. Use a YAML subscription for each provider. The old mixed-format converter, 24-hour URL cache, generated Info proxies and combined traffic header have been removed.
 
 The sole CLI command is `update`. Retire any scheduled `sub-store publish` job when switching the live installation. Keep the old configuration and Worker artifacts until the replacement profiles have been verified.

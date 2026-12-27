@@ -7,6 +7,7 @@ import {
 } from "@/lib/formats/mihomo/schema";
 import { STASH_CONFIG_SCHEMA } from "@/lib/formats/stash/schema";
 
+import { providerNames } from "./profile";
 import type { Profile } from "./profile";
 import type { Registry } from "./provider";
 import type { NativeProxy } from "./snapshot";
@@ -42,7 +43,8 @@ export function renderProfile(
   registry: Registry,
   origin: URL,
 ): string {
-  const names = profile["proxy-providers"];
+  const declared = profile["proxy-providers"];
+  const names = providerNames(profile);
   const { target } = profile["__sub-store"];
   const targets = collectTargets(profile.proxies, profile["proxy-groups"]);
   const providers = Object.fromEntries(
@@ -58,11 +60,17 @@ export function renderProfile(
       targets.add(name);
       const provider = registry[name]!;
       const id = provider["__sub-store"].id;
+      const url = new URL(`/proxy-providers/${id}/mihomo.yaml`, origin).href;
+      const native = Array.isArray(declared) ? undefined : declared[name];
+      if (native && native.url !== url)
+        throw new DiagnosticError(
+          `Invalid proxy-providers[${index}].url. Check the Worker origin and provider ID against publish.base-url and proxy-providers.yaml.`,
+        );
       return [
         name,
-        {
+        native ?? {
           ...(target === "stash" ? {} : { type: "http", proxy: "DIRECT" }),
-          url: new URL(`/proxy-providers/${id}/mihomo.yaml`, origin).href,
+          url,
           path: provider.path,
           interval: 86400,
         },

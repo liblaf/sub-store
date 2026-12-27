@@ -100,6 +100,41 @@ test("Mihomo keeps group membership dynamic and shares only requested providers"
   expect(input).toEqual(before);
 });
 
+test.each(["mihomo", "mihomo-smart"])(
+  "%s keeps native provider settings separate from registry credentials",
+  (target) => {
+    const providers = {
+      A: {
+        type: "http",
+        url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJK/mihomo.yaml",
+        path: "./client/A.yaml",
+        proxy: "DIRECT",
+        interval: 3600,
+        "health-check": { enable: true, url: "https://example.test/ping" },
+      },
+    };
+    const input = profile({
+      "__sub-store": { id: "0123456789ABCDEFGHJP", target },
+      "proxy-providers": providers,
+    });
+    const body = renderProfile(input, registry, origin);
+    expect(YAML.parse(body)).toHaveProperty("proxy-providers", providers);
+    expect(body).not.toMatch(/private\.test|Authorization|secret|__sub-store/);
+  },
+);
+
+test("native providers cannot point to a private source or a different Worker provider", () => {
+  for (const url of [
+    "https://private.test/source",
+    "https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml",
+  ]) {
+    const input = profile({ "proxy-providers": { A: { type: "http", url } } });
+    expect(() => renderProfile(input, registry, origin)).toThrow(
+      /proxy-providers\[0\].url.*Worker/,
+    );
+  }
+});
+
 test("Stash uses a remote list with explicit membership, native settings and no local sources", () => {
   const body = renderProfile(
     profile({
@@ -157,8 +192,9 @@ test("bad references, duplicate names and cycles fail before upload", () => {
     expect(() => renderProfile(profile(extra), registry, origin)).toThrow();
 });
 
-test("the profile schema rejects provider definitions, old metadata and synthetic info groups", () => {
+test("the profile schema rejects private provider definitions, old metadata and synthetic info groups", () => {
   expect(() => profile({ "proxy-providers": registry })).toThrow();
+  expect(() => profile({ "proxy-providers": { A: registry.A } })).toThrow();
   expect(() =>
     profile({ "__sub-store": { id: "invalid", target: "stash" } }),
   ).toThrow();

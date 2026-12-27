@@ -246,6 +246,39 @@ test("a failed upload is retried from disk without a second single-use request",
   expect(head.headers.get("Subscription-Userinfo")).toBe(userinfo);
 });
 
+test("native YAML mappings drive Stash membership and block publication until ready", async () => {
+  const { ui, entries } = fixture();
+  const file = path.join(root, "profiles", "stash.yaml");
+  const yaml = `
+__sub-store: { id: ${profileId}, target: stash }
+__defaults: &remote
+  interval: 7200
+proxy-providers:
+  File:
+    <<: *remote
+    url: ${settings.url}/proxy-providers/${fileId}/mihomo.yaml
+    path: ./client/manual.yaml
+  Fixed:
+    <<: *remote
+    url: ${settings.url}/proxy-providers/${fixedId}/mihomo.yaml
+    path: ./client/auto.yaml
+proxy-groups:
+  - { name: Auto, type: smart, include-all-providers: true }
+`;
+  await fs.writeFile(file, yaml);
+  const key = `artifacts/${profileId}/stash.yaml`;
+  ui.askUrl.mockResolvedValueOnce("");
+  expect((await update(root, settings, ui)).published).toBe(0);
+  expect(entries.has(key)).toBe(false);
+  expect((await update(root, settings, ui)).published).toBe(1);
+  const body: unknown = YAML.parse(entries.get(key)!);
+  const input = YAML.parse(yaml, { merge: true }) as Record<string, unknown>;
+  expect(body).toHaveProperty("proxy-providers", input["proxy-providers"]);
+  expect(body).toHaveProperty("proxy-groups.0.use", ["File", "Fixed"]);
+  expect(body).not.toHaveProperty("__defaults");
+  expect(await fs.readFile(file, "utf8")).toBe(yaml);
+});
+
 test("uninitialized file providers block only affected profiles", async () => {
   const { ui, entries } = fixture();
   const otherId = crypto.randomUUID();
@@ -285,6 +318,16 @@ test("a bad profile or duplicate profile pair fails before prompting or publishi
   );
   await expect(update(root, settings, ui)).rejects.toThrow(
     "Unknown proxy-providers",
+  );
+  await fs.writeFile(
+    other,
+    YAML.stringify({
+      "__sub-store": { id: crypto.randomUUID(), target: "stash" },
+      "proxy-providers": { Fixed: { url: providers.Fixed.url } },
+    }),
+  );
+  await expect(update(root, settings, ui)).rejects.toThrow(
+    /proxy-providers\[0\].url.*Worker/,
   );
   expect(request).not.toHaveBeenCalled();
   expect(ui.askUrl).not.toHaveBeenCalled();

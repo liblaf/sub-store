@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { loadProfile } from "@/lib/core/load-profile";
+import { providerNames } from "@/lib/core/profile";
 import type { Registry } from "@/lib/core/provider";
 import { MAX_UPLOAD_BYTES } from "@/lib/core/snapshot";
 import { renderProfile } from "@/lib/core/template";
@@ -75,7 +76,7 @@ export async function prepareProfiles(
         return rendered;
       },
     );
-    profiles.push({ id, target, body, names: profile["proxy-providers"] });
+    profiles.push({ id, target, body, names: providerNames(profile) });
   }
   return profiles;
 }

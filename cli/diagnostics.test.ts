@@ -78,6 +78,11 @@ test.each([
     `proxy-groups: [{name: ${secret}, type: select, use: [${secret}]}]`,
     /proxy-groups\[0\]\.use.*undeclared provider/,
   ],
+  [
+    "an invalid native provider mapping",
+    `proxy-providers: { ${secret}: { type: file, path: ${secret} } }`,
+    /proxy-providers.*list.*mapping/,
+  ],
 ])(
   "update identifies %s without printing private data",
   async (_, input, expected) => {

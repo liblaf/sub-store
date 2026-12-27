@@ -127,6 +127,8 @@ function expectation(issue: ZodIssue): string {
         ? "Expected a valid URL."
         : "Check the field format.";
     case "invalid_union":
+      if (key === "proxy-providers")
+        return "Expected a list of provider names or a mapping of native HTTP providers with Worker URLs.";
       if (issue.path[2] === "headers")
         return "Expected a string or array of strings.";
       if (key === "expected-status") return "Expected a number or string.";
