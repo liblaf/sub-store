@@ -9,6 +9,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Conventional Changelog](https://github.com/conventional-changelog/conventional-changelog-config-spec/blob/master/versions/2.2.0/README.md),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.9.0](https://github.com/liblaf/sub-store/releases/tag/v0.9.0) - 2026-12-27
+
+### 💥 BREAKING CHANGES
+
+- **\[breaking\]** preserve native profiles and require provider mappings - [42459b2](https://github.com/liblaf/sub-store/commit/42459b2fad617c88571093f4d5953c6795e9bbbe) by [@liblaf](https://github.com/liblaf)
+
+### ✨ Features
+
+- **\[breaking\]** preserve native profiles and require provider mappings - [42459b2](https://github.com/liblaf/sub-store/commit/42459b2fad617c88571093f4d5953c6795e9bbbe) by [@liblaf](https://github.com/liblaf)
+
+### ❤️ Contributors
+
+- [@liblaf](https://github.com/liblaf)
+
 ## [v0.8.1](https://github.com/liblaf/sub-store/releases/tag/v0.8.1) - 2026-12-27
 
 ### 🐛 Bug Fixes
@@ -17,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ❤️ Contributors
 
+- [@liblaf-ci\[bot\]](https://github.com/apps/liblaf-ci)
 - [@liblaf](https://github.com/liblaf)
 
 ## [v0.8.0](https://github.com/liblaf/sub-store/releases/tag/v0.8.0) - 2026-12-27
