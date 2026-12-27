@@ -12,7 +12,7 @@ const token = "private-admin-token";
 const file = {
   type: "file",
   path: "./proxy-providers/本地 A'(1).yaml",
-  "__sub-store": { id, "web-page-url": "https://example.test/account" },
+  "__sub-store": { id },
   override: { "additional-prefix": "[Demo] " },
 };
 const remote = {
@@ -100,9 +100,7 @@ test("file uses stored raw nodes, changing the override never requires an upstre
     "attachment; filename*=UTF-8''%E6%9C%AC%E5%9C%B0%20A%27%281%29.yaml",
   );
   expect(response.headers.get("Profile-Update-Interval")).toBe("24");
-  expect(response.headers.get("Profile-Web-Page-Url")).toBe(
-    "https://example.test/account",
-  );
+  expect(response.headers.has("Profile-Web-Page-Url")).toBe(false);
   expect(response.headers.get("Date")).toBe(
     new Date(snapshot.fetchedAt).toUTCString(),
   );
@@ -185,6 +183,28 @@ test("HTTP preserves both upstream headers on GET, HEAD and fallback", async () 
   expect(request).toHaveBeenCalledTimes(5);
 });
 
+test("a refresh without a homepage clears it for GET, HEAD and fallback", async () => {
+  const { env } = createEnv({ token });
+  await put(env, {
+    provider: remote,
+    snapshot: { ...snapshot, profileWebPageUrl: webPage },
+  });
+  const request = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(
+      new Response(upstream, {
+        headers: { "Subscription-Userinfo": userinfo },
+      }),
+    )
+    .mockRejectedValueOnce(new Error("offline"));
+  for (const method of ["GET", "HEAD", "GET"]) {
+    const response = await app.request(getPath, { method }, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.has("Profile-Web-Page-Url")).toBe(false);
+    expect(response.headers.get("Subscription-Userinfo")).toBe(userinfo);
+  }
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 test.each(["ignored=1; total=NaN", "vendor-quota=unlimited", ""])(
   "a present Subscription-Userinfo header (%s) takes precedence over bwcounter",
   async (value) => {
@@ -195,9 +215,6 @@ test.each(["ignored=1; total=NaN", "vendor-quota=unlimited", ""])(
     );
     const response = await app.request(getPath, undefined, env);
     expect(response.headers.get("Subscription-Userinfo")).toBe(value);
-    expect(response.headers.get("Profile-Web-Page-Url")).toBe(
-      file["__sub-store"]["web-page-url"],
-    );
     expect(request).toHaveBeenCalledTimes(1);
   },
 );

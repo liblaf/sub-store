@@ -47,7 +47,6 @@ const options = {
   "__sub-store": z.strictObject({
     id: ID_SCHEMA,
     "strip-common-affixes": z.boolean().optional(),
-    "web-page-url": HTTP_URL_SCHEMA.optional(),
     bwcounter: HTTP_URL_SCHEMA.optional(),
   }),
 };

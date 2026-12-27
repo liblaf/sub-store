@@ -81,7 +81,7 @@ Provider responses use the basename of `path` as the download filename and the s
 
 Both provider types save the upstream `Profile-Web-Page-Url` and `Subscription-Userinfo` values with the snapshot. The Worker forwards them unchanged, including any query parameters and custom traffic fields. Anyone with the provider URL can read those values.
 
-- When `Profile-Web-Page-Url` is absent, the Worker uses `__sub-store.web-page-url` or the project homepage.
+- The Worker omits `Profile-Web-Page-Url` if the upstream response did not include it.
 - Only when `Subscription-Userinfo` is absent does the optional `__sub-store.bwcounter` supply `download` and `total` in bytes. The monthly reset day is separate from expiry.
 
 The JSON `Sub-Store-Status` header includes `fetchedAt`, `stale`, `usageStale` and the optional `resetDayOfMonth`. A provider HEAD reads saved metadata without contacting the upstream. The `stale` flag indicates fallback during a GET.

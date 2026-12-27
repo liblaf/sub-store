@@ -50,14 +50,8 @@ export async function serveProvider(c: WorkerContext): Promise<Response> {
   }
 
   const headers = subscriptionHeaders(provider.path.split("/").at(-1)!);
-  headers.set(
-    "Profile-Web-Page-Url",
-    snapshot.profileWebPageUrl ??
-      new URL(
-        provider["__sub-store"]["web-page-url"] ??
-          "https://github.com/liblaf/sub-store",
-      ).href,
-  );
+  if (snapshot.profileWebPageUrl !== undefined)
+    headers.set("Profile-Web-Page-Url", snapshot.profileWebPageUrl);
   if (snapshot.userinfo !== undefined)
     headers.set("Subscription-Userinfo", usageToHeader(snapshot.userinfo));
   headers.set(
