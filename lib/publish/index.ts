@@ -1,11 +1,13 @@
+import path from "node:path";
+
 import { loadProfile } from "@/lib/core/load-profile";
-import type { Profile, ProfileTarget } from "@/lib/core/profile";
-import { DiagnosticError, parseSchema, withContext } from "@/lib/diagnostics";
-import { buildProfile } from "@/lib/formats/build";
+import type { Registry } from "@/lib/core/provider";
+import { MAX_UPLOAD_BYTES } from "@/lib/core/snapshot";
+import { renderProfile } from "@/lib/core/template";
+import { DiagnosticError, withContext } from "@/lib/diagnostics";
+import { validateWithMihomo } from "@/lib/formats/validate";
 
 import { discoverProfiles } from "./discover";
-import type { ArtifactUpload } from "./schema";
-import { ARTIFACT_UPLOAD_SCHEMA, MAX_UPLOAD_BYTES } from "./schema";
 
 export type PublishOptions = {
   url: string;
@@ -41,89 +43,70 @@ export function publishOrigin(value: string): URL {
   return baseUrl;
 }
 
-/** Build every profile before uploading any of its artifacts to the Worker. */
-export async function publishProfiles(
-  inputPath: string,
-  options: PublishOptions,
-): Promise<number> {
-  const baseUrl = publishOrigin(options.url);
-  if (!options.token.trim())
-    throw new DiagnosticError("publish.token is required.");
-
-  const files = await withContext("Profile discovery failed.", () =>
-    discoverProfiles(inputPath),
-  );
-  const profiles: {
-    profile: Profile;
-    id: string;
-    target: ProfileTarget;
-    label: string;
-  }[] = [];
-  const pairs = new Map<string, number>();
+/**
+ * Preflight the entire profile set before the first single-use URL is
+ * requested.
+ */
+export async function prepareProfiles(
+  root: string,
+  registry: Registry,
+  origin: URL,
+) {
+  const files = await discoverProfiles(path.join(root, "profiles"));
+  const seen = new Set<string>();
+  const profiles = [];
   for (const [index, file] of files.entries()) {
-    const label = `Profile ${index + 1} of ${files.length}`;
-    const profile = await withContext(`${label} could not be loaded.`, () =>
-      loadProfile(file),
+    const profile = await withContext(
+      `Profile ${index + 1} could not be loaded.`,
+      () => loadProfile(file),
     );
-    const { id, target } = profile["__sub-store"] ?? {};
-    if (!id || !target)
+    const { id, target } = profile["__sub-store"];
+    const key = `${id}/${target}`;
+    if (seen.has(key))
       throw new DiagnosticError(
-        `${label} is incomplete. Publishing requires __sub-store.id and __sub-store.target.`,
+        `Profile ${index + 1} has a duplicate ID and target.`,
       );
-    const pair = `${id}/${target}`;
-    const previous = pairs.get(pair);
-    if (previous !== undefined)
-      throw new DiagnosticError(
-        `${label} duplicates the ID and target (${target}) of profile ${previous}.`,
-      );
-    pairs.set(pair, index + 1);
-    profiles.push({ profile, id, target, label });
-  }
-
-  const artifacts = new Map<string, ArtifactUpload>();
-  for (const { profile, id, target, label } of profiles) {
-    const group = artifacts.get(id) ?? {};
-    group[target] = await withContext(
-      `${label} (${target}) failed to build.`,
-      () => buildProfile(profile, target),
+    seen.add(key);
+    const body = await withContext(
+      `Profile ${index + 1} (${target}) is invalid.`,
+      async () => {
+        const rendered = renderProfile(profile, registry, origin);
+        if (target !== "stash") await validateWithMihomo(rendered);
+        return rendered;
+      },
     );
-    artifacts.set(id, group);
+    profiles.push({ id, target, body, names: profile["proxy-providers"] });
   }
-  const uploads: { id: string; body: string; label: string }[] = [];
-  for (const [id, group] of artifacts) {
-    const label = `Upload ${uploads.length + 1} of ${artifacts.size} (${Object.keys(group).join(", ")})`;
-    const body = JSON.stringify(
-      parseSchema(ARTIFACT_UPLOAD_SCHEMA, group, label),
-    );
-    if (new TextEncoder().encode(body).byteLength > MAX_UPLOAD_BYTES) {
-      throw new DiagnosticError(`${label} exceeds the 10 MiB upload limit.`);
-    }
-    uploads.push({ id, body, label });
-  }
+  return profiles;
+}
 
-  for (const { id, body, label } of uploads) {
-    const url = new URL(`/api/profiles/${id}/artifacts`, baseUrl);
-    const status = await withContext(`${label} failed.`, async () => {
-      const response = await fetch(url, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${options.token}`,
-          "Content-Type": "application/json",
-        },
-        body,
-        redirect: "error",
-        signal: AbortSignal.timeout(60_000),
-      });
-      await response.body?.cancel();
-      return response.status;
-    });
-    if (status !== 204) {
-      const hint =
-        status === 401 || status === 403
-          ? " Check publish.token against the Worker's SUB_STORE_API_TOKEN."
-          : "";
-      throw new DiagnosticError(`${label} failed (HTTP ${status}).${hint}`);
-    }
-  }
-  return profiles.length;
+export async function upload(
+  settings: PublishOptions,
+  endpoint: string,
+  data: unknown,
+): Promise<void> {
+  const body = JSON.stringify(data);
+  if (new TextEncoder().encode(body).length > MAX_UPLOAD_BYTES)
+    throw new DiagnosticError("Upload exceeds 10 MiB.");
+  const response = await fetch(new URL(endpoint, settings.url), {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${settings.token}`,
+      "Content-Type": "application/json",
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(60_000),
+    body,
+  });
+  await response.body?.cancel();
+  if (response.status === 204) return;
+  if (response.status === 401 || response.status === 403)
+    throw new DiagnosticError(
+      "Upload refused. Check publish.token against SUB_STORE_API_TOKEN.",
+    );
+  if (response.status === 409)
+    throw new DiagnosticError(
+      "No snapshot on the Worker. Supply an initial URL.",
+    );
+  throw new DiagnosticError(`Upload failed (HTTP ${response.status}).`);
 }

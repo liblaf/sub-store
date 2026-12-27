@@ -4,9 +4,9 @@ import type { ProviderOptions } from "../../core/provider";
 import { nameNormalize, normalizeProviderProxies } from "./normalize";
 import { nameStripCommonAffixes } from "./strip-common-affixes";
 
-const base: ProviderOptions = { url: "https://example.invalid/subscription" };
-const proxies = (...names: string[]): { name: string; pretty: string }[] =>
-  names.map((name: string) => ({ name, pretty: name }));
+const base: ProviderOptions = {};
+const proxies = (...names: string[]): { name: string }[] =>
+  names.map((name: string) => ({ name }));
 const names = (items: { name: string }[]): string[] =>
   items.map(({ name }) => name);
 
@@ -39,7 +39,6 @@ describe("normalizeProviderProxies", (): void => {
       },
     );
     expect(names(result)).toEqual(["[Example] Final!", "[Example] Beta2!"]);
-    expect(result.map(({ pretty }) => pretty)).toEqual(names(result));
   });
 
   test("uses JavaScript named capture replacements", (): void => {

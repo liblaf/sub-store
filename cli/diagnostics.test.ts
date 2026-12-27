@@ -14,22 +14,34 @@ let directory: string;
 
 beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), "sub-store-errors-"));
+  await fs.mkdir(path.join(directory, "profiles"));
+  await fs.writeFile(
+    path.join(directory, "config.toml"),
+    `[publish]\ntoken="${secret}"\nbase-url="http://127.0.0.1:1"`,
+  );
+  await fs.writeFile(
+    path.join(directory, "proxy-providers.yaml"),
+    "proxy-providers: {}",
+  );
 });
 
 afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true });
 });
 
-function failure(...args: string[]): string {
-  const child = spawnSync([process.execPath, cli, ...args], {
-    cwd: directory,
-    env: {
-      ...process.env,
-      PATH: directory,
-      XDG_CACHE_HOME: directory,
-      XDG_CONFIG_HOME: directory,
+function failure(): string {
+  const child = spawnSync(
+    [process.execPath, cli, "update", "--config", "config.toml"],
+    {
+      cwd: directory,
+      env: {
+        ...process.env,
+        PATH: directory,
+        XDG_CACHE_HOME: directory,
+        XDG_CONFIG_HOME: directory,
+      },
     },
-  });
+  );
   const stderr = child.stderr.toString();
   const output = child.stdout.toString() + stderr;
   expect(child.exitCode).toBe(1);
@@ -48,7 +60,7 @@ test.each([
   ["an unresolved alias", `key: *${secret}`, /YAML alias/],
   [
     "an unknown option",
-    `key: !${secret} value\n__sub-store: { ${secret}: 1 }`,
+    `key: !${secret} value\n__sub-store: { id: ${id},target: stash, ${secret}: 1 }`,
     /__sub-store.*unrecognized/,
   ],
   [
@@ -64,82 +76,53 @@ test.each([
   [
     "an unknown provider",
     `proxy-groups: [{name: ${secret}, type: select, use: [${secret}]}]`,
-    /proxy-groups\[0\]\.use\[0\].*unknown provider/,
+    /proxy-groups\[0\]\.use.*undeclared provider/,
   ],
 ])(
-  "build identifies %s without printing private data",
+  "update identifies %s without printing private data",
   async (_, input, expected) => {
-    await fs.writeFile(path.join(directory, profile), input);
-    expect(failure("build", "stash", profile)).toMatch(expected);
+    const metadata = input.includes("__sub-store:")
+      ? ""
+      : `\n__sub-store: { id: ${id}, target: stash }`;
+    await fs.writeFile(
+      path.join(directory, "profiles", profile),
+      input + metadata,
+    );
+    expect(failure()).toMatch(expected);
   },
 );
 
-test("profile validation identifies provider and header positions without echoing record keys", async () => {
+test("registry diagnostics identify positions without echoing keys", async () => {
   await fs.writeFile(
-    path.join(directory, profile),
+    path.join(directory, "proxy-providers.yaml"),
     YAML.stringify({
       "proxy-providers": {
-        First: { url: "https://example.invalid" },
         [secret]: {
-          url: secret,
+          type: "http",
+          url: "https://example.test/",
+          path: "./p.yaml",
+          "__sub-store": { id },
           headers: { [secret]: 123 },
-          filter: "[" + secret,
         },
       },
     }),
   );
-  const message = failure("build", "stash", profile);
-  expect(message).toContain("proxy-providers[1].url");
-  expect(message).toContain("proxy-providers[1].headers[0]");
-  expect(message).toMatch(/proxy-providers\[1\]\.filter.*regular expression/);
+  expect(failure()).toMatch(/proxy-providers\[0\]\.headers\[0\]/);
 });
 
-test("both commands identify multiple invalid generated groups in the same profile", async () => {
-  const config = `${secret}.toml`;
+test("both validation failures are reported without exposing provider fields", async () => {
   await fs.writeFile(
-    path.join(directory, config),
-    `[publish]\ntoken = "${secret}"\nbase-url = "http://127.0.0.1:1"\n`,
-  );
-  await fs.writeFile(
-    path.join(directory, "a.yaml"),
+    path.join(directory, "profiles", profile),
     YAML.stringify({
-      "__sub-store": { target: "stash", id: "0123456789ABCDEFGHJM" },
-    }),
-  );
-  await fs.writeFile(
-    path.join(directory, profile),
-    YAML.stringify({
-      "__sub-store": { target: "stash", id },
-      "proxy-groups": [0, 1].map((n) => ({
-        name: secret + n,
+      "__sub-store": { id, target: "stash" },
+      "proxy-groups": [1, 2].map((number) => ({
+        name: secret + number,
         type: secret,
         proxies: ["DIRECT"],
       })),
     }),
   );
-  const publish = failure("publish", ".", "--config", config);
-  expect(publish).toContain("Profile 2 of 2 (stash)");
-  for (const message of [publish, failure("build", "stash", profile)]) {
-    expect(message).toMatch(/proxy-groups\[0\]\.type.*generated.*smart/);
-    expect(message).toContain("proxy-groups[1].type");
-  }
-});
-
-test("build distinguishes profile reads, output writes and native validation", async () => {
-  expect(failure("build", "stash", profile)).toMatch(/read.*profile.*ENOENT/);
-  await fs.writeFile(path.join(directory, profile), "{}");
-  expect(failure("build", "stash", profile, "-o", ".")).toMatch(
-    /write.*output.*EISDIR/,
-  );
-  expect(failure("build", "mihomo", profile)).toContain("Install mihomo");
-  await fs.writeFile(
-    path.join(directory, "mihomo"),
-    `#!/bin/sh\necho ${secret} >&2\nexit 42\n`,
-    {
-      mode: 0o700,
-    },
-  );
-  expect(failure("build", "mihomo-smart", profile)).toMatch(
-    /exit 42.*mihomo -t/,
-  );
+  const message = failure();
+  expect(message).toContain("proxy-groups[0].type");
+  expect(message).toContain("proxy-groups[1].type");
 });

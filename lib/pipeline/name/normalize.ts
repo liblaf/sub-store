@@ -4,7 +4,6 @@ import { nameStripCommonAffixes } from "./strip-common-affixes";
 
 interface ProxyWrapper {
   name: string;
-  pretty?: string;
 }
 
 type OverrideProxyName = {
@@ -42,7 +41,6 @@ export function normalizeProviderProxies<T extends ProxyWrapper>(
   const suffix: string = provider.override?.["additional-suffix"] ?? "";
   return proxies.map((proxy: T): T => {
     proxy.name = `${prefix}${proxy.name}${suffix}`;
-    if ("pretty" in proxy) proxy.pretty = proxy.name;
     return proxy;
   });
 }

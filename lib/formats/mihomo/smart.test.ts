@@ -20,6 +20,7 @@ function renderSmartProfile(): string {
       `
 __sub-store:
   target: mihomo-smart
+  id: 0123456789ABCDEFGHJK
 mode: rule
 dns:
   enable: false
@@ -36,8 +37,7 @@ __smart: &smart
   empty-fallback: REJECT
   __private: removed
 proxy-providers:
-  Example:
-    url: https://example.invalid/subscription
+  - Example
 proxy-groups:
   - <<: *smart
     name: Auto
@@ -56,23 +56,20 @@ rules:
       { merge: true },
     ),
   );
-  return renderProfile({
+  return renderProfile(
     profile,
-    providers: new Map([
-      [
-        "Example",
-        [
-          { name: "US Node", type: "direct" },
-          { name: "HK Node", type: "direct" },
-        ],
-      ],
-    ]),
-    infoProxies: [{ name: "Provider Info", type: "direct" }],
-    schema: MIHOMO_SMART_CONFIG_SCHEMA,
-  });
+    {
+      Example: {
+        type: "file",
+        path: "Example.yaml",
+        "__sub-store": { id: "0123456789ABCDEFGHJM" },
+      },
+    },
+    new URL("https://worker.test"),
+  );
 }
 
-test("Smart profiles expand providers and preserve native Smart settings and YAML merges", () => {
+test("Smart profiles retain providers and preserve native Smart settings and YAML merges", () => {
   const config = MIHOMO_SMART_CONFIG_SCHEMA.parse(
     YAML.parse(renderSmartProfile()),
   );
@@ -86,14 +83,26 @@ test("Smart profiles expand providers and preserve native Smart settings and YAM
     "empty-fallback": "REJECT",
   };
   expect(config["proxy-groups"]).toEqual([
-    { ...smart, name: "Auto", proxies: ["US Node"] },
-    { ...smart, name: "Empty", proxies: ["REJECT"] },
+    {
+      ...smart,
+      name: "Auto",
+      proxies: [],
+      "include-all-providers": true,
+      filter: "US",
+    },
+    {
+      ...smart,
+      name: "Empty",
+      proxies: [],
+      use: ["Example"],
+      filter: "Missing",
+    },
     { name: "PROXY", type: "select", proxies: ["Auto", "Empty"] },
   ]);
   expect(config["lgbm-auto-update"]).toBe(false);
   expect(config["lgbm-update-interval"]).toBe(72);
   expect(config["lgbm-url"]).toBe("https://example.invalid/model.bin");
-  expect(config).not.toHaveProperty("proxy-providers");
+  expect(config).toHaveProperty("proxy-providers.Example.type", "http");
   expect(config).not.toHaveProperty("__sub-store");
   expect(config).not.toHaveProperty("__smart");
   expect(config.rules).toEqual(["MATCH,PROXY"]);
@@ -103,9 +112,9 @@ test("Smart profiles expand providers and preserve native Smart settings and YAM
 test.skipIf(!nativeSmartMihomo)(
   "a Smart-capable mihomo executable accepts an offline compiled Smart group",
   async () => {
-    const body = renderProfile({
-      profile: PROFILE_SCHEMA.parse({
-        "__sub-store": { target: "mihomo-smart" },
+    const body = renderProfile(
+      PROFILE_SCHEMA.parse({
+        "__sub-store": { id: "0123456789ABCDEFGHJK", target: "mihomo-smart" },
         dns: { enable: false },
         "proxy-groups": [
           {
@@ -117,10 +126,9 @@ test.skipIf(!nativeSmartMihomo)(
         ],
         rules: ["MATCH,Smart"],
       }),
-      providers: new Map(),
-      infoProxies: [],
-      schema: MIHOMO_SMART_CONFIG_SCHEMA,
-    });
+      {},
+      new URL("https://worker.test"),
+    );
     await validateWithMihomo(body);
   },
 );

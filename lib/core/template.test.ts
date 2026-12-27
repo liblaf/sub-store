@@ -1,332 +1,170 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
 import YAML from "yaml";
 
-import { MIHOMO_CONFIG_SCHEMA } from "@/lib/formats/mihomo/schema";
-import { STASH_CONFIG_SCHEMA } from "@/lib/formats/stash/schema";
-
 import { PROFILE_SCHEMA } from "./profile";
-import { compileProfile, renderProfile } from "./template";
+import type { Registry } from "./provider";
+import { renderProfile } from "./template";
 
-const node = (name: string) => ({ name, type: "direct" });
-const providers = new Map([
-  ["Beta", [node("[Beta] United States 2"), node("[Beta] Germany")]],
-  ["Alpha", [node("[Alpha] United States 1"), node("[Alpha] Traffic: 50 GB")]],
-]);
-const info = [
-  node("[Alpha] 📊 50 B / 100 B (50%)"),
-  node("[Beta] 📥 2026-10-27"),
-];
-
+const origin = new URL("https://worker.test");
+const registry: Registry = {
+  A: {
+    type: "http",
+    path: "./providers/A.yaml",
+    url: "https://private.test/source",
+    headers: { Authorization: "secret" },
+    "__sub-store": {
+      id: "0123456789ABCDEFGHJK",
+      bwcounter: "https://private.test/counter",
+    },
+    override: { "additional-prefix": "prefix" },
+  },
+  B: {
+    type: "file",
+    path: "./providers/B.yaml",
+    "__sub-store": { id: "0123456789ABCDEFGHJM" },
+  },
+  Unshared: {
+    type: "file",
+    path: "./providers/C.yaml",
+    "__sub-store": { id: "0123456789ABCDEFGHJN" },
+  },
+};
 function profile(extra: Record<string, unknown> = {}) {
   return PROFILE_SCHEMA.parse({
-    "mixed-port": 7890,
-    dns: { enable: true, nameserver: ["https://dns.example/dns-query"] },
-    proxies: [node("Static")],
-    "proxy-providers": {
-      Alpha: { url: "https://example.invalid/alpha" },
-      Beta: { url: "https://example.invalid/beta" },
-    },
+    "__sub-store": { id: "0123456789ABCDEFGHJP", target: "mihomo" },
+    __private: { url: "private" },
+    "proxy-providers": ["B", "A"],
+    proxies: [{ name: "Static", type: "direct" }],
     "proxy-groups": [
       {
-        name: "PROXY",
+        name: "Select",
         type: "select",
-        proxies: ["Static", "Auto", "United States"],
+        proxies: ["Static", "Auto"],
+        use: ["A"],
+        filter: "(?i)US",
+        __private: "secret",
       },
       {
         name: "Auto",
         type: "url-test",
         "include-all-providers": true,
-        "exclude-filter": "Traffic|剩余流量",
-        url: "https://example.invalid/check",
-        interval: 300,
+        "exclude-filter": "test",
       },
-      {
-        name: "United States",
-        type: "select",
-        use: ["Alpha", "Beta"],
-        filter: "United States",
-      },
-      { name: "Info", type: "select", use: ["$info"] },
     ],
-    rules: ["MATCH,PROXY"],
+    rules: ["MATCH,Select"],
     ...extra,
   });
 }
 
-function groups(config: Record<string, unknown>) {
-  return Object.fromEntries(
-    (config["proxy-groups"] as { name: string; proxies: string[] }[]).map(
-      (group) => [group.name, group.proxies],
-    ),
-  );
-}
-
-describe("native profile compiler", () => {
-  test("preserves native settings and static proxies while expanding providers and group references", () => {
-    const input = profile({
-      "__sub-store": { target: "stash", id: "0123456789ABCDEFGHJK" },
-    });
-    const before = structuredClone(input);
-    const config = compileProfile(input, providers, info);
-
-    expect(config["mixed-port"]).toBe(7890);
-    expect(config.dns).toEqual(input.dns);
-    expect(config.proxies).toEqual([
-      node("Static"),
-      ...providers.get("Alpha")!,
-      ...providers.get("Beta")!,
-      ...info,
-    ]);
-    expect(groups(config)).toEqual({
-      PROXY: ["Static", "Auto", "United States"],
-      Auto: [
-        "[Alpha] United States 1",
-        "[Beta] United States 2",
-        "[Beta] Germany",
-      ],
-      "United States": ["[Alpha] United States 1", "[Beta] United States 2"],
-      Info: info.map(({ name }) => name),
-    });
-    expect(config.rules).toEqual(["MATCH,PROXY"]);
-    expect(config).not.toHaveProperty("proxy-providers");
-    expect(config).not.toHaveProperty("__sub-store");
-    for (const group of config["proxy-groups"] as Record<string, unknown>[]) {
-      for (const key of [
-        "use",
-        "include-all-providers",
-        "filter",
-        "exclude-filter",
-      ]) {
-        expect(group).not.toHaveProperty(key);
-      }
-    }
-    expect(input).toEqual(before);
-  });
-
-  test("deduplicates members in explicit, use, then include-all provider order", () => {
-    const config = compileProfile(
-      profile({
-        "proxy-groups": [
-          {
-            name: "PROXY",
-            type: "select",
-            proxies: ["Static", "[Beta] Germany"],
-            use: ["Beta", "Alpha", "Beta"],
-            "include-all-providers": true,
-          },
-        ],
-      }),
-      providers,
-      info,
-    );
-    expect(groups(config).PROXY).toEqual([
-      "Static",
-      "[Beta] Germany",
-      "[Beta] United States 2",
-      "[Alpha] United States 1",
-      "[Alpha] Traffic: 50 GB",
-    ]);
-  });
-
-  test("filters imported names without filtering explicit members or group references", () => {
-    const config = compileProfile(
-      profile({
-        "proxy-groups": [
-          {
-            name: "PROXY",
-            type: "select",
-            proxies: ["Static", "United States"],
-            use: ["Alpha", "Beta"],
-            filter: "United States|Traffic",
-            "exclude-filter": "Traffic|States 2",
-          },
-          { name: "United States", type: "select", proxies: ["Static"] },
-        ],
-      }),
-      providers,
-      [],
-    );
-    expect(groups(config).PROXY).toEqual([
-      "Static",
-      "United States",
-      "[Alpha] United States 1",
-    ]);
-  });
-
-  test("removes unused empty groups and retains rules verbatim", () => {
-    const config = compileProfile(
-      profile({
-        "proxy-groups": [
-          { name: "PROXY", type: "select", proxies: ["Static"] },
-          {
-            name: "Unused",
-            type: "select",
-            use: ["Alpha"],
-            filter: "no such node",
-          },
-        ],
-      }),
-      providers,
-      [],
-    );
-    expect(groups(config)).toEqual({ PROXY: ["Static"] });
-    expect(config.rules).toEqual(["MATCH,PROXY"]);
-  });
-
-  test.each([
-    "MATCH,Empty",
-    "RULE-SET,example,Empty,no-resolve",
-    "DOMAIN-SUFFIX,example.com,Empty,no-track",
-    "NOT,((DOMAIN-SUFFIX,example.com)),Empty,no-track",
-  ])("rejects an empty routing group targeted by %s", (rule) => {
-    expect(() =>
-      compileProfile(
-        profile({
-          "proxy-groups": [
-            {
-              name: "Empty",
-              type: "select",
-              use: ["Alpha"],
-              filter: "no such node",
-            },
-          ],
-          "rule-providers": {
-            example: {
-              type: "http",
-              behavior: "domain",
-              url: "https://example.invalid/rules",
-            },
-          },
-          rules: [rule],
-        }),
-        providers,
-        [],
-      ),
-    ).toThrow();
-  });
-
-  test.each([
-    "Auto",
-    "PROXY",
-    "Static",
-    "[Alpha] United States 1",
-    "DIRECT",
-    "Missing",
-    "$unknown",
-  ])(
-    "locates non-provider use source %s by group and source index",
-    (source) => {
-      expect(() =>
-        compileProfile(
-          profile({
-            "proxy-groups": [
-              {
-                name: "PROXY",
-                type: "select",
-                proxies: ["Static"],
-                use: [source],
-                "include-all-providers": true,
-              },
-              { name: "Auto", type: "select", proxies: ["Static"] },
-            ],
-          }),
-          providers,
-          [],
-        ),
-      ).toThrow(
-        "proxy-groups[0].use[0] references an unknown provider. Use proxies for proxy or group references.",
-      );
+test("Mihomo keeps group membership dynamic and shares only requested providers", () => {
+  const input = profile();
+  const before = structuredClone(input);
+  const text = renderProfile(input, registry, origin);
+  const result = YAML.parse(text) as Record<string, unknown>;
+  expect(result["proxy-providers"]).toEqual({
+    A: {
+      type: "http",
+      proxy: "DIRECT",
+      url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJK/mihomo.yaml",
+      path: "./providers/A.yaml",
+      interval: 86400,
     },
+    B: {
+      type: "http",
+      proxy: "DIRECT",
+      url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml",
+      path: "./providers/B.yaml",
+      interval: 86400,
+    },
+  });
+  expect(result.proxies).toEqual(input.proxies);
+  expect(result).toHaveProperty(
+    "proxy-groups.0",
+    expect.objectContaining({
+      use: ["A"],
+      filter: "(?i)US",
+      proxies: ["Static", "Auto"],
+    }),
   );
+  expect(result).toHaveProperty(
+    "proxy-groups.1",
+    expect.objectContaining({
+      "include-all-providers": true,
+      "exclude-filter": "test",
+    }),
+  );
+  expect(text).not.toMatch(
+    /secret|private|__sub-store|override|Unshared|prefix|\$info/,
+  );
+  expect(input).toEqual(before);
+});
 
-  test("rejects ambiguous provider/group names", () => {
-    expect(() =>
-      compileProfile(
-        profile({
-          "proxy-groups": [
-            { name: "Alpha", type: "select", proxies: ["Static"] },
-          ],
-        }),
-        providers,
-        [],
-      ),
-    ).toThrow();
+test("Stash uses a remote list with explicit membership, native settings and no local sources", () => {
+  const body = renderProfile(
+    profile({
+      "__sub-store": { id: "0123456789ABCDEFGHJP", target: "stash" },
+      "proxy-groups": [
+        {
+          name: "Select",
+          type: "smart",
+          "include-all-providers": true,
+          "policy-priority": "US:1.2",
+        },
+      ],
+    }),
+    registry,
+    origin,
+  );
+  const result = YAML.parse(body) as Record<string, unknown>;
+  expect(result).toHaveProperty("proxy-groups.0", {
+    name: "Select",
+    type: "smart",
+    "policy-priority": "US:1.2",
+    proxies: [],
+    use: ["B", "A"],
   });
+  expect(result).toHaveProperty("proxy-providers.B", {
+    url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml",
+    path: "./providers/B.yaml",
+    interval: 86400,
+  });
+});
 
-  test("rejects duplicate proxies across static, provider, and generated sources", () => {
-    expect(() =>
-      compileProfile(
-        profile({ proxies: [node("[Alpha] United States 1")] }),
-        providers,
-        [],
-      ),
-    ).toThrow();
-    expect(() =>
-      compileProfile(
-        profile(),
-        new Map([
-          ["Alpha", [node("Repeated")]],
-          ["Beta", [node("Repeated")]],
-        ]),
-        [],
-      ),
-    ).toThrow();
-    expect(() =>
-      compileProfile(profile(), providers, [node("Static")]),
-    ).toThrow();
-  });
+test("bad references, duplicate names and cycles fail before upload", () => {
+  const group = { type: "select", name: "Select" };
+  for (const extra of [
+    { "proxy-providers": ["Unknown"] },
+    { "proxy-providers": ["A", "A"] },
+    { "proxy-providers": ["B"] },
+    { "proxy-groups": [{ ...group, use: ["Unshared"] }] },
+    { "proxy-groups": [{ ...group, proxies: ["A"] }] },
+    { "proxy-groups": [{ ...group, proxies: ["Missing"] }] },
+    { "proxy-groups": [{ ...group, proxies: ["Select"] }] },
+    { "proxy-groups": [{ ...group, "empty-fallback": "Missing" }] },
+    {
+      "proxy-groups": [{ ...group, proxies: ["Static"] }],
+      proxies: [{ name: "Static", type: "direct", "dialer-proxy": "Select" }],
+    },
+    {
+      proxies: [{ name: "Static", type: "direct", "dialer-proxy": "Missing" }],
+    },
+    { proxies: [{ name: "A", type: "direct" }] },
+    { rules: ["MATCH,Missing"] },
+    { rules: ["RULE-SET,Missing,Select"] },
+    { "proxy-groups": [{ ...group, type: "smart", use: ["A"] }] },
+  ])
+    expect(() => renderProfile(profile(extra), registry, origin)).toThrow();
+});
 
-  test("rejects cycles through native group references", () => {
-    expect(() =>
-      compileProfile(
-        profile({
-          "proxy-groups": [
-            { name: "PROXY", type: "select", proxies: ["Other"] },
-            { name: "Other", type: "select", proxies: ["PROXY"] },
-          ],
-        }),
-        providers,
-        [],
-      ),
-    ).toThrow("Circular proxy or group reference");
-  });
-
-  test("rejects unresolved members, rule targets, and rule providers", () => {
-    expect(() =>
-      compileProfile(
-        profile({
-          "proxy-groups": [
-            { name: "PROXY", type: "select", proxies: ["Missing"] },
-          ],
-        }),
-        providers,
-        [],
-      ),
-    ).toThrow();
-    expect(() =>
-      compileProfile(profile({ rules: ["MATCH,Missing"] }), providers, []),
-    ).toThrow();
-    expect(() =>
-      compileProfile(
-        profile({ rules: ["RULE-SET,Missing,PROXY"] }),
-        providers,
-        [],
-      ),
-    ).toThrow();
-  });
-
-  test("renders native Mihomo and Stash configurations through their target schemas", () => {
-    for (const schema of [MIHOMO_CONFIG_SCHEMA, STASH_CONFIG_SCHEMA]) {
-      const output = renderProfile({
-        profile: profile(),
-        providers,
-        infoProxies: info,
-        schema,
-      });
-      const config = schema.parse(YAML.parse(output));
-      expect(config.proxies).toHaveLength(7);
-      expect(groups(config).PROXY).toEqual(["Static", "Auto", "United States"]);
-    }
-  });
+test("the profile schema rejects provider definitions, old metadata and synthetic info groups", () => {
+  expect(() => profile({ "proxy-providers": registry })).toThrow();
+  expect(() =>
+    profile({ "__sub-store": { id: "invalid", target: "stash" } }),
+  ).toThrow();
+  expect(() =>
+    profile({
+      "proxy-groups": [{ type: "select", name: "Info", use: ["$info"] }],
+    }),
+  ).toThrow();
 });

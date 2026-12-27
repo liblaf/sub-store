@@ -1,0 +1,23 @@
+# Save as proxy-providers.yaml. Replace both example IDs and the fixed URL.
+proxy-providers:
+  Fixed:
+    type: http
+    url: https://example.invalid/subscription.yaml
+    path: ./proxy-providers/Fixed.yaml
+    __sub-store:
+      id: 00000000-0000-4000-8000-000000000002
+      web-page-url: https://example.invalid/account
+      # bwcounter: https://example.invalid/getbwcounter
+    override:
+      additional-prefix: "[Fixed] "
+      proxy-name:
+        - pattern: "(?i)^proxy (?<number>[0-9]+)$"
+          target: "Proxy $<number>"
+
+  Manual:
+    type: file
+    path: ./proxy-providers/Manual.yaml
+    __sub-store:
+      id: 00000000-0000-4000-8000-000000000003
+    override:
+      additional-prefix: "[Manual] "

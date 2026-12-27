@@ -1,35 +1,48 @@
-import type { Context } from "hono";
+import { ID_SCHEMA } from "@/lib/core/provider";
+import { renderProxies } from "@/lib/core/snapshot";
+import type { Snapshot } from "@/lib/core/snapshot";
+import {
+  ARTIFACT_UPLOAD_SCHEMA,
+  PROVIDER_UPLOAD_SCHEMA,
+} from "@/lib/publish/schema";
 
-import { PROFILE_ID_SCHEMA, PROFILE_TARGET_SCHEMA } from "@/lib/core/profile";
-import { ARTIFACT_UPLOAD_SCHEMA } from "@/lib/publish/schema";
+import type { WorkerContext } from "./subscribe";
 
-export async function uploadArtifacts(
-  c: Context<{ Bindings: Env }>,
-): Promise<Response> {
+export async function uploadProvider(c: WorkerContext): Promise<Response> {
   const { id } = c.req.param();
-  if (!id || !PROFILE_ID_SCHEMA.safeParse(id).success) return c.notFound();
+  if (!ID_SCHEMA.safeParse(id).success) return c.notFound();
+  const parsed = PROVIDER_UPLOAD_SCHEMA.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success || parsed.data.provider["__sub-store"].id !== id)
+    return c.text("Invalid provider upload", 400);
 
-  let payload: unknown;
-  try {
-    payload = await c.req.json();
-  } catch {
-    return c.text("Invalid JSON", 400);
+  const { provider, snapshot } = parsed.data;
+  const key = `snapshots/${id}`;
+  const source = snapshot ?? (await c.env.KV.get<Snapshot>(key, "json"));
+  if (!source && provider.type === "file")
+    return c.text("Provider needs an initial snapshot", 409);
+  if (source) {
+    try {
+      renderProxies(source, provider);
+    } catch {
+      return c.text("Invalid provider output", 400);
+    }
   }
+  if (snapshot) await c.env.KV.put(key, JSON.stringify(snapshot));
+  await c.env.KV.put(`providers/${id}`, JSON.stringify(provider));
+  return c.body(null, 204);
+}
 
-  const parsed = ARTIFACT_UPLOAD_SCHEMA.safeParse(payload);
+export async function uploadArtifacts(c: WorkerContext): Promise<Response> {
+  const { id } = c.req.param();
+  if (!ID_SCHEMA.safeParse(id).success) return c.notFound();
+  const parsed = ARTIFACT_UPLOAD_SCHEMA.safeParse(
+    await c.req.json().catch(() => null),
+  );
   if (!parsed.success) return c.text("Invalid artifact upload", 400);
 
-  try {
-    for (const format of PROFILE_TARGET_SCHEMA.options) {
-      const artifact = parsed.data[format];
-      if (!artifact) continue;
-      await c.env.KV.put(`artifacts/${id}/${format}.yaml`, artifact.body, {
-        metadata: artifact.metadata,
-      });
-    }
-  } catch {
-    return c.text("Internal Server Error", 500);
-  }
-
+  for (const [format, body] of Object.entries(parsed.data))
+    await c.env.KV.put(`artifacts/${id}/${format}.yaml`, body);
   return c.body(null, 204);
 }

@@ -1,41 +1,23 @@
-# Example native Stash profile.
-# Metadata is optional for build and required for publish.
+# Save as profiles/stash.yaml. Replace the public example ID.
 __sub-store:
-  id: 0123456789ABCDEFGHJK
+  id: 00000000-0000-4000-8000-000000000001
   target: stash
-  # Optional subscription response headers.
-  name: My subscription
-  update-interval: 24 # Hours between client updates.
-  web-page-url: https://example.com/account
 
 mode: rule
 log-level: info
 
-# Private anchor definitions are removed after YAML merges are resolved.
-__health-check: &health-check
-  benchmark-url: https://cp.cloudflare.com/generate_204
-  interval: 300
+# Select entries from proxy-providers.yaml by name.
+proxy-providers:
+  - Fixed
+  - Manual
 
-# Native, locally defined proxies are preserved.
 proxies:
   - name: Local Direct
     type: direct
 
-proxy-providers:
-  Example:
-    url: https://example.invalid/subscription.yaml
-    override:
-      # Applies to expanded Provider Proxies; omission preserves upstream values.
-      skip-cert-verify: false
-      additional-prefix: "[Example] "
-      proxy-name:
-        - pattern: "(?i)^proxy (?<number>[0-9]+)$"
-          target: "Proxy $<number>"
-    __sub-store:
-      strip-common-affixes: false
-      # JMS API: use the complete private URL from the service's Bandwidth Counter page.
-      # bwcounter: https://justmysocks.net/members/getbwcounter.php?service=SERVICE_ID&id=API_ID
-      # format: mixed
+__health-check: &health-check
+  benchmark-url: https://cp.cloudflare.com/generate_204
+  interval: 300
 
 proxy-groups:
   - name: PROXY
@@ -44,16 +26,12 @@ proxy-groups:
   - name: Auto
     <<: *health-check
     type: url-test
-    include-all-providers: true
+    use: [Fixed, Manual]
     exclude-filter: "Traffic|剩余流量"
   - name: Selected
     type: select
-    use: [Example]
+    use: [Fixed]
     filter: "Proxy [12]$"
-  # Generated Info Proxies are for display; keep this group out of routing groups.
-  - name: Info
-    type: select
-    use: [$info]
 
 rules:
   - MATCH,PROXY

@@ -20,7 +20,7 @@ function renderGroups(target: keyof typeof schemas): string {
     lazy: false,
   };
   const profile = PROFILE_SCHEMA.parse({
-    "__sub-store": { target },
+    "__sub-store": { id: "0123456789ABCDEFGHJK", target },
     mode: "rule",
     dns: { enable: false },
     proxies: [{ name: "Local", type: "direct" }],
@@ -42,12 +42,7 @@ function renderGroups(target: keyof typeof schemas): string {
     ],
     rules: ["MATCH,PROXY"],
   });
-  return renderProfile({
-    profile,
-    providers: new Map(),
-    infoProxies: [],
-    schema: schemas[target],
-  });
+  return renderProfile(profile, {}, new URL("https://example.test"));
 }
 
 for (const target of ["mihomo", "stash"] as const) {

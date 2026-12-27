@@ -18,11 +18,13 @@ required = ["SUB_STORE_API_TOKEN"]
 [observability]
 enabled = true
 
+# Subscription IDs and upstream URLs grant access to private nodes.
 [observability.logs]
 enabled = true
+invocation_logs = false
 
 [observability.traces]
-enabled = true
+enabled = false
 
 [placement]
 mode = "smart"

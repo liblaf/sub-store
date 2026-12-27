@@ -1,4 +1,3 @@
-import { HTTPError, NetworkError, TimeoutError } from "ky";
 import YAML from "yaml";
 import type { ZodIssue, ZodType } from "zod";
 
@@ -35,14 +34,13 @@ const systemErrors = new Map([
  */
 export function describeError(error: unknown): string {
   if (error instanceof DiagnosticError) return error.message;
-  if (error instanceof HTTPError) return `HTTP ${error.response.status}.`;
-  if (
-    error instanceof TimeoutError ||
-    (error instanceof DOMException && error.name === "TimeoutError")
-  ) {
+  if (error instanceof DOMException && error.name === "TimeoutError") {
     return "Request timed out.";
   }
-  const cause = error instanceof NetworkError ? error.cause : error;
+  const cause =
+    error instanceof Error && error.cause instanceof Error
+      ? error.cause
+      : error;
   if (
     cause instanceof Error &&
     "code" in cause &&
@@ -51,7 +49,6 @@ export function describeError(error: unknown): string {
     const reason = systemErrors.get(cause.code);
     if (reason) return `${reason} (${cause.code}).`;
   }
-  if (error instanceof NetworkError) return "Network request failed.";
   return "Unexpected error. Details withheld to protect credentials.";
 }
 
@@ -141,14 +138,10 @@ function expectation(issue: ZodIssue): string {
         ? "Expected a non-empty string."
         : "Expected a positive number.";
     case "invalid_key":
-      return "Provider names must be non-empty and cannot start with $.";
+      return "Provider names must be non-empty and cannot start with $ or __.";
     case "unrecognized_keys":
       return "Remove unrecognized options.";
     case "custom":
-      if (key === "__sub-store")
-        return "Use only __sub-store, without the legacy sub-store key.";
-      if (key === "metadata")
-        return "Artifact metadata exceeds the 1 KiB limit.";
       if (key === "filter" || key === "exclude-filter" || key === "pattern") {
         return "Invalid regular expression.";
       }

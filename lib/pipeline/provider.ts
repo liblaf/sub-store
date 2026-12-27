@@ -1,18 +1,17 @@
 import { compilePattern } from "../core/filter";
 import type { ProviderOptions } from "../core/provider";
-import type { ProxyWrapper } from "../core/proxy";
-import type { NativeProxy } from "../core/template";
+import type { NativeProxy } from "../core/snapshot";
 import { normalizeProviderProxies } from "./name";
 
-/** Prepare copied Provider Proxies for one profile's expansion. */
-export function prepareProviderProxies<T extends NativeProxy>(
-  proxies: readonly ProxyWrapper<T>[],
+/**
+ * Apply provider transformations to a copy, before native clients see the
+ * nodes.
+ */
+export function prepareProviderProxies(
+  proxies: readonly NativeProxy[],
   provider: ProviderOptions,
-): ProxyWrapper<T>[] {
-  const prepared = proxies.map((proxy) => ({
-    ...proxy,
-    wrapped: { ...proxy.wrapped },
-  }));
+): NativeProxy[] {
+  const prepared = proxies.map((proxy) => ({ ...proxy }));
   const sourceNames = prepared.map((proxy) => proxy.name);
   normalizeProviderProxies(prepared, provider);
   const names = new Map(
@@ -20,12 +19,12 @@ export function prepareProviderProxies<T extends NativeProxy>(
   );
   const skipCertVerify = provider.override?.["skip-cert-verify"];
   for (const proxy of prepared) {
-    const dialer = proxy.wrapped["dialer-proxy"];
+    const dialer = proxy["dialer-proxy"];
     if (typeof dialer === "string" && names.has(dialer)) {
-      proxy.wrapped = { ...proxy.wrapped, "dialer-proxy": names.get(dialer)! };
+      proxy["dialer-proxy"] = names.get(dialer)!;
     }
     if (skipCertVerify !== undefined) {
-      proxy.wrapped = { ...proxy.wrapped, "skip-cert-verify": skipCertVerify };
+      proxy["skip-cert-verify"] = skipCertVerify;
     }
   }
   const include =
@@ -44,6 +43,6 @@ export function prepareProviderProxies<T extends NativeProxy>(
     (proxy) =>
       (!include || include.test(proxy.name)) &&
       !exclude?.test(proxy.name) &&
-      !excludedTypes.has(proxy.wrapped.type.toLowerCase()),
+      !excludedTypes.has(proxy.type.toLowerCase()),
   );
 }

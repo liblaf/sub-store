@@ -94,6 +94,7 @@ describe("native Mihomo validation", () => {
       const profile = PROFILE_SCHEMA.parse(
         YAML.parse(
           `
+__sub-store: {id: "0123456789ABCDEFGHJK",target: mihomo}
 mixed-port: 17890
 mode: rule
 ipv6: false
@@ -102,7 +103,7 @@ dns:
 proxies:
   - name: Local
     type: direct
-proxy-providers: {}
+proxy-providers: []
 proxy-groups:
   - &selection
     name: PROXY
@@ -120,12 +121,7 @@ rules:
           { merge: true },
         ),
       );
-      const body = renderProfile({
-        profile,
-        providers: new Map(),
-        infoProxies: [],
-        schema: MIHOMO_CONFIG_SCHEMA,
-      });
+      const body = renderProfile(profile, {}, new URL("https://example.test"));
       const config = MIHOMO_CONFIG_SCHEMA.parse(YAML.parse(body));
       expect(config["mixed-port"]).toBe(17890);
       expect(config.dns).toEqual({ enable: false });
@@ -135,7 +131,7 @@ rules:
         proxies: ["Local"],
         icon: "https://example.invalid/icon.png",
       });
-      expect(config).not.toHaveProperty("proxy-providers");
+      expect(config["proxy-providers"]).toEqual({});
       expect(config["proxy-groups"][2]).toEqual({
         name: "Empty",
         type: "select",

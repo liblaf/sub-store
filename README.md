@@ -11,153 +11,89 @@
 
 </div>
 
-`sub-store` compiles native Mihomo, Mihomo Smart, and Stash YAML profiles into static subscriptions and optionally publishes them through a Cloudflare Worker and KV.
+`sub-store` publishes Mihomo, Mihomo Smart and Stash profiles with native remote proxy providers. Each provider has a stable Worker URL, its own traffic information and a saved copy of the last successful download.
 
-The project has two TypeScript components: a Bun CLI that fetches, compiles, validates, and uploads profiles, and a Cloudflare Worker that accepts authenticated artifact uploads and serves subscriptions from KV.
+## Choose how each subscription updates
 
-## ✨ Features
+- **`http`** is for a reusable URL that Cloudflare can reach. The Worker fetches it on every provider GET. The CLI also downloads a copy when you run `sub-store update`.
+- **`file`** is for a single-use, short-lived or network-restricted URL. Paste it into the CLI when you want to refresh that provider. The Worker receives the proxies and usage data. The temporary URL stays on your machine.
 
-- Keep client settings, static proxies, groups, rule providers, and routing rules in one native YAML profile.
-- Fetch providers during the build and expand provider references into static proxy lists.
-- Apply explicit name overrides and regex filters, with generated quota, expiry, reset, and update Info Proxies available through `$info`.
-- Mark Info Proxies with 🔴 when their quota is exhausted and ⚠️ when a failed refresh uses stale subscription or bandwidth-counter data.
-- Validate references for every target and run `mihomo -t` for both Mihomo targets.
-- Cache provider and bandwidth-counter responses for 24 hours. Failed fetches and malformed refreshes can reuse a valid stale cache with its original update date and a ⚠️ marker; failures without valid cached data fail the build.
+Clients always download from the Worker. One provider can be shared by several profiles. A change to its name overrides applies on the next provider refresh, even if you skip downloading a new snapshot.
 
-## 📦 Native profiles
+## Configure a workspace
 
-Start with [profile.example.yaml](https://github.com/liblaf/sub-store/blob/main/profile.example.yaml). Use separate native YAML files for Mihomo, Mihomo Smart, and Stash, with each client's own settings and proxy definitions. A profile looks like this:
+Use Bun to run the CLI. Install a compatible `mihomo` on `PATH` for Mihomo profiles. The `mihomo-smart` target requires a Smart-capable binary. Stash profiles are checked against their schema.
 
-```yaml
-__sub-store:
-  id: 0123456789ABCDEFGHJK
-  target: stash
-  name: My subscription
-  update-interval: 24
-  web-page-url: https://example.com/account
+The default location is `$XDG_CONFIG_HOME/sub-store` or `~/.config/sub-store`. The CLI reads these files together.
 
-proxies:
-  - name: Local Direct
-    type: direct
-
-proxy-providers:
-  Example:
-    url: https://example.invalid/subscription.yaml
-    override:
-      skip-cert-verify: false
-      additional-prefix: "[Example] "
-      proxy-name:
-        - pattern: "(?i)^proxy (?<number>[0-9]+)$"
-          target: "Proxy $<number>"
-
-proxy-groups:
-  - name: PROXY
-    type: select
-    proxies: [Local Direct, Auto, Selected]
-  - name: Auto
-    type: url-test
-    include-all-providers: true
-    exclude-filter: "Traffic|剩余流量"
-    benchmark-url: https://cp.cloudflare.com/generate_204
-    interval: 300
-  - name: Selected
-    type: select
-    use: [Example]
-    filter: "Proxy [12]$"
-  - name: Info
-    type: select
-    use: [$info]
-
-rules:
-  - MATCH,PROXY
+```text
+~/.config/sub-store/
+├── config.toml
+├── proxy-providers.yaml
+├── profiles/
+│   ├── all/mihomo-smart.yaml
+│   ├── all/stash.yaml
+│   └── share/mihomo.yaml
+└── proxy-providers/         # Local snapshots, created on update
 ```
 
-Provider entries use a direct `url`; `type` defaults to `http`. For subscriptions that require conversion, set the provider's `__sub-store.format: mixed`. Optional `__sub-store.bwcounter` supplies quota usage when subscription headers have none. Common affix stripping is opt-in through `__sub-store.strip-common-affixes: true`. Provider names do not automatically prefix proxy names; set `override.additional-prefix` explicitly.
+1. Copy [config.example.toml](config.example.toml) to `config.toml`. Set `[publish].base-url` to your Worker origin and `[publish].token` to its upload secret. The default origin is `https://subs.liblaf.me`. Use HTTPS except for local loopback development.
+2. Copy [proxy-providers.example.yaml](proxy-providers.example.yaml) to `proxy-providers.yaml`. Give each provider a unique ID and a distinct YAML path relative to the configuration folder. Keep fixed URLs and request headers private. Omit `url` for file providers.
+3. Copy [profile.example.yaml](profile.example.yaml) into `profiles/`. Set `__sub-store.id` and `__sub-store.target`. List the providers you want to share under `proxy-providers`, then reference their names in group `use` lists. Profiles can share an ID across different targets.
 
-A Provider Proxy is supplied by an upstream subscription. An Info Proxy is generated for display through an Info group using `use: [$info]`; keep that group separate from groups used by routing rules. Compilation rejects explicit routing-rule, dialer, listener, and DNS resolver references that reach an Info Proxy through a proxy or group, including references in named sub-rules.
+Generate a fresh ID for every example placeholder with `bun -e 'console.log(crypto.randomUUID())'`. Existing 20-character uppercase Crockford Base32 IDs also work. Anyone with a subscription URL can read the corresponding profile and its provider URLs. Keep the config folder private and ignore `/proxy-providers/` in Git.
 
-Provider `override.skip-cert-verify` accepts `true` or `false` and applies that value to every expanded Provider Proxy. Omitting it preserves the upstream value. Static proxies and generated Info Proxies are unaffected. Other TLS settings, including `sni` and certificate `fingerprint` pinning, remain in effect.
+## Update subscriptions
 
-For a JMS bandwidth counter, set `proxy-providers.JMS.__sub-store.bwcounter` to the complete `getbwcounter.php` API URL in each target profile. The API's `monthly_bw_limit_b`, `bw_counter_b`, and `bw_reset_day_of_month` fields supply remaining traffic and the monthly reset day for `$info`. The reset day is not a subscription expiration date. Responses are cached for 24 hours; a failed or malformed refresh may reuse a valid stale response with its original timestamp. Bwcounter values appear when the profile is built or published, and do not refresh independently in the client.
-
-Names are normalized in order: optional common affix stripping, sequential name overrides, then the explicit prefix and suffix. Provider and group filters match these final names. Name overrides run sequentially and support JavaScript named capture replacements such as `$<number>`. Patterns use JavaScript regular expressions and accept a leading `(?i)` for case-insensitive matching. Invalid patterns fail the build.
-
-Use a group's native `proxies` list for explicit proxy names and nested group references. `use` accepts only declared proxy-provider names and the reserved `$info` source. Proxy names, group names, built-in targets, and unknown sources in `use` fail compilation. `include-all-providers` imports every provider in profile order and excludes generated Info Proxies. Members are collected in order: explicit `proxies`, `use`, then `include-all-providers`, with stable deduplication. `filter` keeps imported proxy names, then `exclude-filter` removes matching names; explicit proxy members and group references retain their place.
-
-Static proxies stay first, followed by Provider Proxies in profile order and generated Info Proxies. Provider-local `dialer-proxy` references follow renamed proxies. Compilation removes `proxy-providers`, build metadata, group build directives, and every key beginning with `__` recursively. Use private keys such as `__health-check` to define YAML anchors and reuse them with `<<` merges. YAML merges are resolved before compilation.
-
-Unknown or ambiguous references, duplicate proxy names, proxy/group cycles, and missing routing targets fail the build. Empty groups used by routing rules also fail unless a Mihomo group explicitly declares `empty-fallback: REJECT`; that group compiles to `proxies: [REJECT]` when no members remain. Unused empty groups can be removed. Routing rules are preserved.
-
-Mihomo Smart profiles declare `__sub-store.target: mihomo-smart` and support `type: smart` proxy groups alongside the regular Mihomo group types. Native Smart options such as `uselightgbm`, `collectdata`, `prefer-asn`, and root `lgbm-*` settings are preserved. Provider expansion, filters, YAML anchors, and `$info` work the same way as in Mihomo profiles.
-
-For [Smart groups in Stash 5.1+](https://stash.wiki/en/proxy-protocols/smart-group), keep `__sub-store.target: stash` and set the group's `type` to `smart`. The compiler expands provider references and preserves native settings such as `policy-priority`.
-
-## ⌨️ Build
-
-To work on the CLI, use Bun 1.5 or later. After `bun install`, run `bun fmt --check`, `bun lint` (includes type checking), and `bun test`. Run `bun run build` to bundle the CLI into `dist/sub-store.js`.
-
-Install dependencies from a checkout and put `mihomo` on `PATH` for Mihomo builds. A Stash build needs Bun alone. For Mihomo Smart, install the [Smart-capable core](https://github.com/vernesong/mihomo/releases/tag/Prerelease-Alpha) as `mihomo` on `PATH`:
+Run `sub-store update` with the installed CLI. From a checkout, run the following commands.
 
 ```bash
-bun install
-bun run ./cli/bin/sub-store.ts build mihomo profiles/mihomo.yaml -o artifacts/mihomo.yaml
-bun run ./cli/bin/sub-store.ts build mihomo-smart profiles/mihomo-smart.yaml -o artifacts/mihomo-smart.yaml
-bun run ./cli/bin/sub-store.ts build stash profiles/stash.yaml -o artifacts/stash.yaml
+bun install --frozen-lockfile
+bun run ./cli/bin/sub-store.ts update
 ```
 
-The installed package exposes the same commands through `sub-store`. Root `__sub-store` metadata is optional when building locally. If `__sub-store.target` is present, it must match the selected build command. The legacy `sub-store` spelling remains accepted for root and provider metadata; conflicting aliases fail validation. Use `__sub-store` in new profiles. Native secrets, including a Stash Tailscale auth key, belong directly in the relevant native proxy definition.
+Use `sub-store update --config /path/to/config.toml` to select another configuration folder. The CLI discovers non-hidden `*.yaml` files under the adjacent `profiles/` directory. It checks IDs, references and local snapshots and runs `mihomo -t` on the Mihomo targets before prompting.
 
-Each build writes YAML and a sibling `.metadata.json` file with owner-only permissions. The metadata contains response headers. Missing usage fields do not create Info Proxies. `Subscription-Userinfo` sums `upload`, `download`, and `total` when every provider with usage supplies that field (counting `bwcounter` as `upload=0`, `download=used`, and `total`), and sets `expire` to the earliest positive expiration timestamp while ignoring missing/`0` expirations and `bwcounter` reset days.
+For each file provider, paste the final download URL at the hidden prompt. Press Enter to skip it and keep the previous snapshot. For providers that require a direct connection, first check the route on the machine running the CLI. The CLI makes a single request without following redirects. The configuration download route on a client is independent of this request.
 
-Optional root `__sub-store` fields configure the [conventional subscription response headers](https://clashparty.org/docs/guide/urlscheme): `name` sets `Content-Disposition` with a UTF-8 percent-encoded filename, `update-interval` sets `Profile-Update-Interval` in positive integer hours, and `web-page-url` sets `Profile-Web-Page-Url` to an HTTP(S) homepage. URLs are serialized with percent encoding for Unicode paths. Omitted fields produce no corresponding headers in `.metadata.json`; when serving subscriptions, the Worker preserves uploaded headers and defaults omitted headers to `Content-Disposition: attachment; filename*=UTF-8''<filename>`, `Profile-Update-Interval: 24`, and `Profile-Web-Page-Url: https://github.com/liblaf/sub-store`.
+A successful download must contain a nonempty YAML `proxies` list. The CLI saves the original proxies and private `__sub-store` metadata together with mode `0600` using an atomic rename. It uploads each provider independently, then publishes the profiles that have all their providers available.
 
-Mihomo and Mihomo Smart output receive schema and reference checks followed by `mihomo -t` using the installed `mihomo` executable for both targets. Stash output receives schema and reference checks. These checks do not establish connectivity or runtime routing behavior; verify the generated profile in its client. Treat profiles, cached provider responses, and generated artifacts as secrets.
+- A download failure produces a warning and preserves the saved data. The CLI continues with other providers and exits with a nonzero status on failures.
+- If an upload fails, the snapshot stays marked as pending. Run `sub-store update` again to retry that upload without consuming a new URL.
+- Skipping a file provider still synchronizes its definition. On first use, a missing remote snapshot blocks publication of profiles that depend on it.
+- A Worker refresh failure serves the last usable snapshot with its original timestamp. A provider without usable data returns HTTP 503. An unknown ID returns HTTP 404.
 
-## ☁️ Publish to Cloudflare
+## Client URLs
 
-Add `__sub-store.id` and `__sub-store.target` to each profile you want to publish. New IDs use 20 uppercase Crockford Base32 characters; existing UUIDs remain supported. Separate Mihomo, Mihomo Smart, and Stash profiles may share an ID. Duplicate `(id, target)` pairs fail before upload.
+Import the URL for the desired target. The Worker prefixes each profile with `#SUBSCRIBED` and sets `Content-Disposition` to the target filename and `Profile-Update-Interval` to 24.
 
-Create `~/.config/sub-store/config.toml` from [config.example.toml](https://github.com/liblaf/sub-store/blob/main/config.example.toml):
-
-```toml
-[publish]
-base-url = "https://subs.liblaf.me"
-token = "<upload token>"
+```text
+GET /subs/<profile-id>/mihomo-smart.yaml
+GET /subs/<profile-id>/mihomo.yaml
+GET /subs/<profile-id>/stash.yaml
 ```
 
-```bash
-sub-store publish                       # Recursively reads ~/.config/sub-store/profiles
-sub-store publish /path/to/profiles
-sub-store publish /path/to/profile.yaml
-sub-store publish --config /path/to/config.toml
-```
+Profiles keep static proxies and native groups. Their provider URLs point to `GET /proxy-providers/<provider-id>/mihomo.yaml` with a refresh interval of 86,400 seconds. Both clients consume the same YAML `proxies` list. Mihomo downloads providers via `DIRECT` to avoid a dependency on the proxies being refreshed. Stash receives explicit `use` lists for groups that select all providers.
 
-The CLI recursively discovers non-hidden `*.yaml` files, sorts them by path, and builds each profile for its declared target before any upload begins. You can organize profiles as `all/mihomo-smart.yaml`, `all/stash.yaml`, and `share/mihomo.yaml`. The success count reports profile files; when the two `all` files share an ID and `share` uses another, those three files publish through two uploads grouped by subscription ID. Hidden folders and directory symlinks are skipped. Empty folders, build failures, and upload failures cause a nonzero exit.
+The Worker applies optional common-affix stripping, ordered `override.proxy-name` replacements, prefixes and suffixes to a copy. It rewrites provider-local `dialer-proxy` references, applies `override.skip-cert-verify` if configured and filters the result with `filter`, `exclude-filter` and `exclude-type`. Keep final proxy names unique.
 
-Add another target such as `all/mihomo.yaml` with the same ID and `target: mihomo`; it is discovered automatically and published as a separate artifact in the same upload.
+Provider responses use the basename of `path` as the download filename. They include the same 24-hour interval and a `Profile-Web-Page-Url` from `__sub-store.web-page-url` or the project homepage. A valid upstream `Date` is preserved. Otherwise the Worker uses the snapshot time.
 
-The default config and profiles folders follow `XDG_CONFIG_HOME` when set. Publishing requires a readable configuration file and `[publish].token`; `[publish].base-url` defaults to `https://subs.liblaf.me`. Credentials are read only from the TOML file; the CLI ignores `SUB_STORE_API_TOKEN` and `SUB_STORE_URL`. HTTPS is required except for localhost development. The CLI sends the upload token in an `Authorization: Bearer` header and refuses redirects. Keep `config.toml` private, for example with `chmod 600 ~/.config/sub-store/config.toml`.
+When available, `Subscription-Userinfo` carries usage and expiry. If the upstream has no usable traffic header, optional `__sub-store.bwcounter` supplies `download` and `total` in bytes. The monthly reset day is separate from expiry. The JSON `Sub-Store-Status` header includes `fetchedAt`, `stale`, `usageStale` and the optional `resetDayOfMonth`. A provider HEAD reads saved metadata without contacting the upstream. The `stale` flag indicates fallback during a GET.
 
-Configure the Worker's platform secret binding and deploy separately. Its `SUB_STORE_API_TOKEN` must match `[publish].token`:
+## Worker setup
 
-```bash
-wrangler secret put SUB_STORE_API_TOKEN
-wrangler deploy
-```
+Configure a private Workers KV binding named `KV` in [wrangler.toml](wrangler.toml) and a `SUB_STORE_API_TOKEN` secret matching the CLI token. Deploy this Worker before using the new CLI. Fixed subscription URLs, their configured headers, bandwidth-counter URLs and proxy credentials are sensitive. Keep request URL logging and tracing disabled.
 
-`PUT /api/profiles/:id/artifacts` accepts any combination of `mihomo`, `mihomo-smart`, and `stash` artifacts, each containing a `body` YAML string and `metadata.headers`. Accepted metadata headers are `Content-Disposition`, `Profile-Update-Interval`, `Profile-Web-Page-Url`, and `Subscription-Userinfo`, with printable ASCII values. Each artifact's serialized metadata is limited to 1 KiB, and the complete request is limited to 10 MiB. Supplied targets update the corresponding `artifacts/<ID>/<target>.yaml` KV keys. KV writes are not transactional and may take time to propagate.
+Both write endpoints require bearer authentication and accept up to 10 MiB of JSON.
 
-The Worker uses the `KV` binding in `wrangler.toml`. Download URLs are `/subs/<ID>/mihomo.yaml`, `/subs/<ID>/mihomo-smart.yaml`, and `/subs/<ID>/stash.yaml`; successful responses begin with a `#SUBSCRIBED <URL>` marker using the actual request origin, so custom domains produce matching subscription URLs. IDs are bearer credentials, so keep subscription URLs private.
+- `PUT /api/proxy-providers/<id>` stores a provider definition and an optional snapshot. Omitting the snapshot preserves the previous one.
+- `PUT /api/profiles/<id>/artifacts` accepts a mapping from target names to complete YAML strings. It replaces only the targets supplied.
 
-Scheduling, systemd units, and local Mihomo installation and restarts are managed by the dotfiles repository.
+Worker reads use independent KV keys for definitions, snapshots and profiles. [Workers KV propagates changes asynchronously](https://developers.cloudflare.com/kv/concepts/how-kv-works/). A recent update can take time to appear in another location.
 
-## 🔎 Diagnosing CLI failures
+## Migration from static profiles
 
-`build` and `publish` write errors to stderr and exit with status 1. For example, `Profile 2 of 3 (stash) failed to build` identifies the second file in sorted path order. No uploads have started at that point. `Upload 2 of 3 (stash) failed (HTTP 401)` means the Worker accepted the first upload and rejected the second. Check `publish.token` against the Worker's `SUB_STORE_API_TOKEN`.
+Move upstream definitions into the shared registry. Replace the mapping in each profile with a list of provider names. Remove groups that reference `$info` and any profile-level header overrides. Use a YAML subscription for each provider. The old mixed-format converter, 24-hour URL cache, generated Info proxies and combined traffic header have been removed.
 
-YAML syntax errors include a line and column when available. Field indexes start at zero. For example, `proxy-providers[0]` identifies the first provider, and `proxy-groups[2].type` in the generated configuration refers to the third group after compilation. Each validation failure shows up to three issues. Diagnostics omit file paths, IDs, provider and header names, response bodies and raw Mihomo output because these can contain credentials.
-
-#### 📝 License
-
-Copyright © 2026 [liblaf](https://github.com/liblaf). <br />
-This project is [MIT](https://github.com/liblaf/sub-store/blob/main/LICENSE) licensed.
+The sole CLI command is `update`. Retire any scheduled `sub-store publish` job when switching the live installation. Keep the old configuration and Worker artifacts until the replacement profiles have been verified.

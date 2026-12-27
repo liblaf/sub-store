@@ -2,17 +2,42 @@ import { describe, expect, test } from "bun:test";
 
 import { compilePattern } from "./filter";
 import { PROVIDER_SCHEMA } from "./provider";
-import type { ProviderOptions } from "./provider";
+import type { Provider } from "./provider";
 
 const url = "https://example.invalid/subscription";
 
+const metadata = { id: "0123456789ABCDEFGHJK" };
+const source = { path: "./providers/Example.yaml", "__sub-store": metadata };
+const http = { ...source, type: "http", url } as const;
+
 describe("provider input schema", (): void => {
   test("accepts direct YAML URLs with omitted defaults", (): void => {
-    expect(PROVIDER_SCHEMA.parse({ url })).toEqual({ url });
+    expect(PROVIDER_SCHEMA.parse(http)).toEqual(http);
+    expect(PROVIDER_SCHEMA.parse({ ...source, type: "file" })).toEqual({
+      ...source,
+      type: "file",
+    });
+    for (const path of [
+      "/outside.yaml",
+      "../outside.yaml",
+      "./a/../../outside.yaml",
+      "a\\b.yaml",
+      "",
+    ]) {
+      expect(PROVIDER_SCHEMA.safeParse({ ...http, path }).success).toBe(false);
+    }
+    expect(PROVIDER_SCHEMA.safeParse({ ...source, type: "http" }).success).toBe(
+      false,
+    );
+    expect(
+      PROVIDER_SCHEMA.safeParse({ ...http, url: "file:///tmp/node.yaml" })
+        .success,
+    ).toBe(false);
   });
 
   test("accepts native provider filters, headers, and ordered name overrides", (): void => {
-    const provider: ProviderOptions = {
+    const provider: Provider = {
+      ...source,
       type: "http",
       url,
       headers: {
@@ -32,7 +57,7 @@ describe("provider input schema", (): void => {
       "__sub-store": {
         "strip-common-affixes": true,
         bwcounter: "https://example.invalid/usage",
-        format: "mixed",
+        ...metadata,
       },
     };
     expect(PROVIDER_SCHEMA.parse(provider)).toEqual(provider);
@@ -41,19 +66,19 @@ describe("provider input schema", (): void => {
   test("preserves explicit certificate verification overrides", (): void => {
     for (const skipCertVerify of [false, true]) {
       const provider = {
-        url,
+        ...http,
         override: { "skip-cert-verify": skipCertVerify },
       };
       expect(PROVIDER_SCHEMA.parse(provider)).toEqual(provider);
     }
-    expect(PROVIDER_SCHEMA.parse({ url, override: {} })).toEqual({
-      url,
+    expect(PROVIDER_SCHEMA.parse({ ...http, override: {} })).toEqual({
+      ...http,
       override: {},
     });
     for (const skipCertVerify of ["false", 0, null]) {
       expect(
         PROVIDER_SCHEMA.safeParse({
-          url,
+          ...http,
           override: { "skip-cert-verify": skipCertVerify },
         }).success,
       ).toBe(false);
@@ -72,7 +97,7 @@ describe("provider input schema", (): void => {
       { "__sub-store": { mixed: true } },
       { "__sub-store": { format: "unknown" } },
     ]) {
-      expect(PROVIDER_SCHEMA.safeParse({ url, ...options }).success).toBe(
+      expect(PROVIDER_SCHEMA.safeParse({ ...http, ...options }).success).toBe(
         false,
       );
     }
@@ -90,7 +115,7 @@ describe("provider input schema", (): void => {
         },
       },
     ]) {
-      const result = PROVIDER_SCHEMA.safeParse({ url, ...options });
+      const result = PROVIDER_SCHEMA.safeParse({ ...http, ...options });
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(

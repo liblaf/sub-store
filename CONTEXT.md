@@ -1,13 +1,7 @@
-# Subscription Configuration
+# Subscription configuration
 
-This context describes the entries combined into published Mihomo and Stash subscription configurations.
+A **provider** defines how to obtain a list of proxies. A profile selects providers by name. Its clients download each list from a stable Worker URL.
 
-## Language
+A **snapshot** contains the original proxies before overrides, the time they were fetched and any available usage data. A new override can be applied to the same snapshot.
 
-**Provider Proxy**:
-An entry supplied by an upstream subscription, whether or not it is ultimately suitable for routing.
-_Avoid_: Node, outbound
-
-**Info Proxy**:
-A generated display-only entry that conveys subscription quota, expiry, or refresh information and is never eligible for routing.
-_Avoid_: Info node, metadata proxy, display proxy
+A **profile** is a complete Mihomo, Mihomo Smart or Stash configuration. Its groups reference remote providers and can also include static proxies.

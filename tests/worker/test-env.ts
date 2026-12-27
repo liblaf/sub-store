@@ -1,10 +1,7 @@
-type Metadata = { headers?: Record<string, string> };
-type StoredArtifact = { body: string; metadata?: Metadata };
-
 export function createEnv(
   setup: {
     token?: string;
-    entries?: Record<string, StoredArtifact>;
+    entries?: Record<string, string>;
     failKey?: string;
   } = {},
 ) {
@@ -12,32 +9,25 @@ export function createEnv(
   const writes: string[] = [];
   const env = {
     KV: {
-      getWithMetadata(
-        key: string,
-      ): Promise<KVNamespaceGetWithMetadataResult<string, Metadata>> {
-        const entry = entries.get(key);
-        return Promise.resolve({
-          value: entry?.body ?? null,
-          metadata: entry?.metadata ?? null,
-          cacheStatus: null,
-        });
+      get(key: string, format?: string) {
+        const value = entries.get(key);
+        return Promise.resolve(
+          value === undefined
+            ? null
+            : format === "json"
+              ? JSON.parse(value)
+              : value,
+        );
       },
-      put(
-        key: string,
-        body: string,
-        options?: KVNamespacePutOptions,
-      ): Promise<void> {
+      put(key: string, body: string): Promise<void> {
         writes.push(key);
         if (key === setup.failKey)
           return Promise.reject(new Error("KV write failed"));
-        entries.set(key, {
-          body,
-          metadata: options?.metadata as Metadata | undefined,
-        });
+        entries.set(key, body);
         return Promise.resolve();
       },
     } as KVNamespace,
-    ...(setup.token === undefined ? {} : { SUB_STORE_API_TOKEN: setup.token }),
+    SUB_STORE_API_TOKEN: setup.token,
   } as Env;
   return { env, entries, writes };
 }
