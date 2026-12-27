@@ -9,6 +9,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Conventional Changelog](https://github.com/conventional-changelog/conventional-changelog-config-spec/blob/master/versions/2.2.0/README.md),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.8.1](https://github.com/liblaf/sub-store/releases/tag/v0.8.1) - 2026-12-27
+
+### 🐛 Bug Fixes
+
+- **(cli)** show temporary provider URLs while editing - [f6b5a45](https://github.com/liblaf/sub-store/commit/f6b5a45761f15f1d65c0a2038deaa24243415a0c) by [@liblaf](https://github.com/liblaf)
+
+### ❤️ Contributors
+
+- [@liblaf](https://github.com/liblaf)
+
 ## [v0.8.0](https://github.com/liblaf/sub-store/releases/tag/v0.8.0) - 2026-12-27
 
 ### 💥 BREAKING CHANGES
@@ -27,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ❤️ Contributors
 
+- [@liblaf-ci\[bot\]](https://github.com/apps/liblaf-ci)
 - [@liblaf](https://github.com/liblaf)
 - [@liblaf-copier\[bot\]](https://github.com/apps/liblaf-copier)
 - [@renovate\[bot\]](https://github.com/apps/renovate)
