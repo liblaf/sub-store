@@ -39,15 +39,15 @@ The default location is `$XDG_CONFIG_HOME/sub-store` or `~/.config/sub-store`. T
 
 1. Copy [config.example.toml](config.example.toml) to `config.toml`. Set `[publish].base-url` to your Worker origin and `[publish].token` to its upload secret. The default origin is `https://subs.liblaf.me`. Use HTTPS except for local loopback development.
 2. Copy [proxy-providers.example.yaml](proxy-providers.example.yaml) to `proxy-providers.yaml`. Give each provider a unique ID and a distinct YAML path relative to the configuration folder. Keep fixed URLs and request headers private. Omit `url` for file providers.
-3. Copy [profile.example.yaml](profile.example.yaml) into `profiles/`. Set `__sub-store.id` and `__sub-store.target`. Select providers under `proxy-providers`, then reference their names in group `use` lists. Profiles can share an ID across different targets.
+3. Copy [profile.example.yaml](profile.example.yaml) into `profiles/`. Set `__sub-store.id` and `__sub-store.target`. Define `proxy-providers` using the client's native mapping and each provider's Worker URL, then reference them from groups with `use` or `include-all-providers: true`. Profiles can share an ID across different targets.
 
 Generate a fresh ID for every example placeholder with `bun -e 'console.log(crypto.randomUUID())'`. Existing 20-character uppercase Crockford Base32 IDs also work. Anyone with a subscription URL can read the corresponding profile and its provider URLs. Keep the config folder private and ignore `/proxy-providers/` in Git.
 
-### Select providers in a profile
+### Native profiles and providers
 
-Use a name list such as `proxy-providers: [Fixed, Manual]` to generate client settings from the registry. The CLI uses each provider's path and a daily refresh interval. It sets `type: http` and `proxy: DIRECT` for Mihomo.
+Each file under `profiles/` is a directly usable Mihomo, Mihomo Smart or Stash configuration. Publishing resolves YAML merge keys and removes only `__*` fields (such as `__sub-store` and `__*` anchor sections), leaving all native settings unchanged.
 
-You can also write a native mapping to control client settings per profile. This Mihomo example refreshes the saved snapshot of `Manual` every six hours.
+Define `proxy-providers` using each client's native mapping. This Mihomo example refreshes the saved snapshot of `Manual` every six hours.
 
 ```yaml
 proxy-providers:
@@ -59,7 +59,7 @@ proxy-providers:
     proxy: DIRECT
 ```
 
-Use the same name as in `proxy-providers.yaml`. Replace the example URL with your Worker origin and the provider's ID. The CLI checks that URL before prompting for temporary links. It preserves native client settings, including fields supplied by YAML merge keys. For Stash, use the same URL with its native provider options. Keep upstream URLs and credentials in the registry because clients can read the published mapping.
+Use the same provider name as in `proxy-providers.yaml` and replace the example URL with your Worker origin and the provider's ID. The CLI checks each URL against `publish.base-url` and `proxy-providers.yaml` before prompting for temporary links. For Stash, use the same URL with its native provider options. Keep upstream URLs and credentials in the registry because clients can read the published profile.
 
 ## Update subscriptions
 
@@ -93,7 +93,7 @@ GET /subs/<profile-id>/mihomo.yaml
 GET /subs/<profile-id>/stash.yaml
 ```
 
-Profiles keep static proxies and native groups. Both clients download the same YAML `proxies` list from `GET /proxy-providers/<provider-id>/mihomo.yaml`. Stash receives explicit `use` lists for groups that select all providers.
+Profiles keep their native proxies, groups and provider settings unchanged (including `include-all-providers: true` for both Mihomo and Stash) after stripping `__*` fields. Both clients download the same YAML `proxies` list from `GET /proxy-providers/<provider-id>/mihomo.yaml`.
 
 The Worker applies optional common-affix stripping, ordered `override.proxy-name` replacements, prefixes and suffixes to a copy. It rewrites provider-local `dialer-proxy` references, applies `override.skip-cert-verify` if configured and filters the result with `filter`, `exclude-filter` and `exclude-type`. Keep final proxy names unique.
 
@@ -119,6 +119,6 @@ Worker reads use independent KV keys for definitions, snapshots and profiles. [W
 
 ## Migration from static profiles
 
-Move upstream definitions into the shared registry. In each profile, list the provider names or point each native provider at its Worker URL. Remove groups that reference `$info` and any profile-level header overrides. Use a YAML subscription for each provider. The old mixed-format converter, 24-hour URL cache, generated Info proxies and combined traffic header have been removed.
+Move upstream definitions into the shared registry and point each native provider in a profile at its Worker URL. Remove groups that reference `$info` and any profile-level header overrides. Use a YAML subscription for each provider. The old mixed-format converter, 24-hour URL cache, generated Info proxies and combined traffic header have been removed.
 
 The sole CLI command is `update`. Retire any scheduled `sub-store publish` job when switching the live installation. Keep the old configuration and Worker artifacts until the replacement profiles have been verified.

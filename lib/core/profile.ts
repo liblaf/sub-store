@@ -24,7 +24,7 @@ const nativeProvider = z.looseObject({
 const group = z.looseObject({
   name: z.string().min(1),
   type: z.string().min(1),
-  proxies: z.array(z.string().min(1)).default([]),
+  proxies: z.array(z.string().min(1)).optional(),
   use: z.array(NAME_SCHEMA).optional(),
   filter: REGEX_PATTERN_SCHEMA.optional(),
   "exclude-filter": REGEX_PATTERN_SCHEMA.optional(),
@@ -41,17 +41,14 @@ export const PROFILE_SCHEMA = z.looseObject({
     id: ID_SCHEMA,
     target: PROFILE_TARGET_SCHEMA,
   }),
-  proxies: z.array(PROXY_SCHEMA).default([]),
-  "proxy-groups": z.array(group).default([]),
-  "proxy-providers": z
-    .union([z.array(NAME_SCHEMA), z.record(NAME_SCHEMA, nativeProvider)])
-    .default([]),
+  proxies: z.array(PROXY_SCHEMA).optional(),
+  "proxy-groups": z.array(group).optional(),
+  "proxy-providers": z.record(NAME_SCHEMA, nativeProvider).optional(),
   "rule-providers": z.record(z.string(), z.unknown()).optional(),
   rules: z.array(z.string()).optional(),
 });
 export type Profile = z.infer<typeof PROFILE_SCHEMA>;
 
 export function providerNames(profile: Profile): string[] {
-  const providers = profile["proxy-providers"];
-  return Array.isArray(providers) ? providers : Object.keys(providers);
+  return Object.keys(profile["proxy-providers"] ?? {});
 }

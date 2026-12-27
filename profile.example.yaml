@@ -1,4 +1,4 @@
-# Save as profiles/stash.yaml. Replace the public example ID.
+# Save as profiles/stash.yaml. Replace the public example IDs and Worker origin.
 __sub-store:
   id: 00000000-0000-4000-8000-000000000001
   target: stash
@@ -6,10 +6,19 @@ __sub-store:
 mode: rule
 log-level: info
 
-# Select entries from proxy-providers.yaml by name.
+__provider: &provider
+  interval: 86400
+
+# Reference entries from proxy-providers.yaml using their Worker URLs.
 proxy-providers:
-  - Fixed
-  - Manual
+  Fixed:
+    <<: *provider
+    url: https://subs.liblaf.me/proxy-providers/00000000-0000-4000-8000-000000000002/mihomo.yaml
+    path: ./proxy-providers/Fixed.yaml
+  Manual:
+    <<: *provider
+    url: https://subs.liblaf.me/proxy-providers/00000000-0000-4000-8000-000000000003/mihomo.yaml
+    path: ./proxy-providers/Manual.yaml
 
 proxies:
   - name: Local Direct
@@ -26,7 +35,7 @@ proxy-groups:
   - name: Auto
     <<: *health-check
     type: url-test
-    use: [Fixed, Manual]
+    include-all-providers: true
     exclude-filter: "Traffic|剩余流量"
   - name: Selected
     type: select

@@ -35,9 +35,21 @@ const providers = {
     override: { "additional-prefix": "[File] " },
   },
 };
+const nativeProviders = {
+  Fixed: {
+    url: `${settings.url}/proxy-providers/${fixedId}/mihomo.yaml`,
+    path: providers.Fixed.path,
+    interval: 86400,
+  },
+  File: {
+    url: `${settings.url}/proxy-providers/${fileId}/mihomo.yaml`,
+    path: providers.File.path,
+    interval: 86400,
+  },
+};
 const profile = {
   "__sub-store": { id: profileId, target: "stash" },
-  "proxy-providers": ["Fixed", "File"],
+  "proxy-providers": nativeProviders,
   "proxy-groups": [{ name: "Auto", type: "smart", use: ["Fixed", "File"] }],
   rules: ["MATCH,Auto"],
 };
@@ -246,7 +258,7 @@ test("a failed upload is retried from disk without a second single-use request",
   expect(head.headers.get("Subscription-Userinfo")).toBe(userinfo);
 });
 
-test("native YAML mappings drive Stash membership and block publication until ready", async () => {
+test("native YAML mappings keep include-all-providers and block publication until ready", async () => {
   const { ui, entries } = fixture();
   const file = path.join(root, "profiles", "stash.yaml");
   const yaml = `
@@ -271,11 +283,13 @@ proxy-groups:
   expect((await update(root, settings, ui)).published).toBe(0);
   expect(entries.has(key)).toBe(false);
   expect((await update(root, settings, ui)).published).toBe(1);
-  const body: unknown = YAML.parse(entries.get(key)!);
+  const body = YAML.parse(entries.get(key)!) as Record<string, unknown>;
   const input = YAML.parse(yaml, { merge: true }) as Record<string, unknown>;
-  expect(body).toHaveProperty("proxy-providers", input["proxy-providers"]);
-  expect(body).toHaveProperty("proxy-groups.0.use", ["File", "Fixed"]);
-  expect(body).not.toHaveProperty("__defaults");
+  expect(Object.keys(body)).toEqual(["proxy-providers", "proxy-groups"]);
+  expect(body).toEqual({
+    "proxy-providers": input["proxy-providers"],
+    "proxy-groups": input["proxy-groups"],
+  });
   expect(await fs.readFile(file, "utf8")).toBe(yaml);
 });
 
@@ -286,7 +300,7 @@ test("uninitialized file providers block only affected profiles", async () => {
     path.join(root, "profiles", "other.yaml"),
     YAML.stringify({
       "__sub-store": { id: otherId, target: "stash" },
-      "proxy-providers": ["Fixed"],
+      "proxy-providers": { Fixed: nativeProviders.Fixed },
     }),
   );
   ui.askUrl.mockResolvedValue("");
@@ -313,7 +327,22 @@ test("a bad profile or duplicate profile pair fails before prompting or publishi
     YAML.stringify({
       ...profile,
       "__sub-store": { id: crypto.randomUUID(), target: "stash" },
-      "proxy-providers": ["Unknown"],
+      "proxy-providers": ["Fixed"],
+    }),
+  );
+  await expect(update(root, settings, ui)).rejects.toThrow(
+    /proxy-providers.*mapping/,
+  );
+  await fs.writeFile(
+    other,
+    YAML.stringify({
+      ...profile,
+      "__sub-store": { id: crypto.randomUUID(), target: "stash" },
+      "proxy-providers": {
+        Unknown: {
+          url: `${settings.url}/proxy-providers/${fixedId}/mihomo.yaml`,
+        },
+      },
     }),
   );
   await expect(update(root, settings, ui)).rejects.toThrow(

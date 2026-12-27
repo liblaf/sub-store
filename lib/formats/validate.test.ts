@@ -89,11 +89,10 @@ describe("native Mihomo validation", () => {
   });
 
   test.skipIf(!nativeMihomo)(
-    "accepts an offline compiled profile with YAML anchors and native settings",
+    "accepts an offline profile with YAML anchors and native settings",
     async () => {
-      const profile = PROFILE_SCHEMA.parse(
-        YAML.parse(
-          `
+      const providerId = "0123456789ABCDEFGHJM";
+      const raw = `
 __sub-store: {id: "0123456789ABCDEFGHJK",target: mihomo}
 mixed-port: 17890
 mode: rule
@@ -103,41 +102,61 @@ dns:
 proxies:
   - name: Local
     type: direct
-proxy-providers: []
-proxy-groups:
-  - &selection
-    name: PROXY
+proxy-providers:
+  Example:
+    type: http
+    url: https://example.test/proxy-providers/${providerId}/mihomo.yaml
+    path: ./proxy-providers/Example.yaml
+    interval: 86400
+    proxy: DIRECT
+__anchors:
+  selection: &selection
     type: select
-    proxies: [Local]
     icon: https://example.invalid/icon.png
+proxy-groups:
+  - <<: *selection
+    name: PROXY
+    proxies: [Local]
   - <<: *selection
     name: Backup
-  - name: Empty
+    proxies: [Local]
+  - name: Dynamic
     type: select
+    include-all-providers: true
     empty-fallback: REJECT
 rules:
   - MATCH,PROXY
-`,
-          { merge: true },
-        ),
+`;
+      const profile = PROFILE_SCHEMA.parse(YAML.parse(raw, { merge: true }));
+      const body = renderProfile(
+        profile,
+        {
+          Example: {
+            type: "file",
+            path: "./proxy-providers/Example.yaml",
+            "__sub-store": { id: providerId },
+          },
+        },
+        new URL("https://example.test"),
       );
-      const body = renderProfile(profile, {}, new URL("https://example.test"));
       const config = MIHOMO_CONFIG_SCHEMA.parse(YAML.parse(body));
       expect(config["mixed-port"]).toBe(17890);
       expect(config.dns).toEqual({ enable: false });
-      expect(config["proxy-groups"][1]).toMatchObject({
+      expect(config["proxy-groups"]?.[1]).toEqual({
         name: "Backup",
         type: "select",
         proxies: ["Local"],
         icon: "https://example.invalid/icon.png",
       });
-      expect(config["proxy-providers"]).toEqual({});
-      expect(config["proxy-groups"][2]).toEqual({
-        name: "Empty",
+      expect(config["proxy-groups"]?.[2]).toEqual({
+        name: "Dynamic",
         type: "select",
-        proxies: ["REJECT"],
+        "include-all-providers": true,
         "empty-fallback": "REJECT",
       });
+      expect(config).not.toHaveProperty("__sub-store");
+      expect(config).not.toHaveProperty("__anchors");
+      await validateWithMihomo(raw);
       await validateWithMihomo(body);
     },
   );

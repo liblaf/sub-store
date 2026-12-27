@@ -11,5 +11,6 @@ export async function loadProfile(file: string): Promise<Profile> {
     fs.readFile(file, "utf-8"),
   );
   const input = parseYaml(text, { merge: true });
-  return parseSchema(PROFILE_SCHEMA, input, "the input profile");
+  parseSchema(PROFILE_SCHEMA, input, "the input profile");
+  return input as Profile;
 }

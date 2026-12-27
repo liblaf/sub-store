@@ -117,6 +117,8 @@ function expectation(issue: ZodIssue): string {
     case "invalid_type":
       if (issue.path.length === 1 && key === "publish")
         return "Add a [publish] section with a token.";
+      if (issue.path.length === 1 && key === "proxy-providers")
+        return "Expected a mapping of native HTTP providers with Worker URLs.";
       return `Expected ${issue.expected}.`;
     case "invalid_value":
       if (issue.values.length === 1)
@@ -127,8 +129,6 @@ function expectation(issue: ZodIssue): string {
         ? "Expected a valid URL."
         : "Check the field format.";
     case "invalid_union":
-      if (key === "proxy-providers")
-        return "Expected a list of provider names or a mapping of native HTTP providers with Worker URLs.";
       if (issue.path[2] === "headers")
         return "Expected a string or array of strings.";
       if (key === "expected-status") return "Expected a number or string.";

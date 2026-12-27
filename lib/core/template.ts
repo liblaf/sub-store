@@ -7,7 +7,6 @@ import {
 } from "@/lib/formats/mihomo/schema";
 import { STASH_CONFIG_SCHEMA } from "@/lib/formats/stash/schema";
 
-import { providerNames } from "./profile";
 import type { Profile } from "./profile";
 import type { Registry } from "./provider";
 import type { NativeProxy } from "./snapshot";
@@ -35,50 +34,40 @@ const BUILTIN_TARGETS = new Set([
 const RULE_TRAILING_OPTIONS = new Set(["no-resolve", "no-track", "src"]);
 
 /**
- * Only explicitly selected providers are shared with the recipient of a
- * profile.
+ * Validate a native profile against the provider registry and strip private
+ * `__*` keys without rewriting client settings.
  */
 export function renderProfile(
   profile: Profile,
   registry: Registry,
   origin: URL,
 ): string {
-  const declared = profile["proxy-providers"];
-  const names = providerNames(profile);
+  const providers = profile["proxy-providers"] ?? {};
+  const names = Object.keys(providers);
+  const proxies = profile.proxies ?? [];
+  const groups = profile["proxy-groups"] ?? [];
   const { target } = profile["__sub-store"];
-  const targets = collectTargets(profile.proxies, profile["proxy-groups"]);
-  const providers = Object.fromEntries(
-    names.map((name, index) => {
-      if (!Object.hasOwn(registry, name))
-        throw new DiagnosticError(
-          `Unknown proxy-providers[${index}] in this profile.`,
-        );
-      if (targets.has(name))
-        throw new DiagnosticError(
-          `Duplicate proxy or provider name at proxy-providers[${index}].`,
-        );
-      targets.add(name);
-      const provider = registry[name]!;
-      const id = provider["__sub-store"].id;
-      const url = new URL(`/proxy-providers/${id}/mihomo.yaml`, origin).href;
-      const native = Array.isArray(declared) ? undefined : declared[name];
-      if (native && native.url !== url)
-        throw new DiagnosticError(
-          `Invalid proxy-providers[${index}].url. Check the Worker origin and provider ID against publish.base-url and proxy-providers.yaml.`,
-        );
-      return [
-        name,
-        native ?? {
-          ...(target === "stash" ? {} : { type: "http", proxy: "DIRECT" }),
-          url,
-          path: provider.path,
-          interval: 86400,
-        },
-      ];
-    }),
-  );
+  const targets = collectTargets(proxies, groups);
 
-  const groups = profile["proxy-groups"].map((group, index) => {
+  for (const [index, [name, native]] of Object.entries(providers).entries()) {
+    if (!Object.hasOwn(registry, name))
+      throw new DiagnosticError(
+        `Unknown proxy-providers[${index}] in this profile.`,
+      );
+    if (targets.has(name))
+      throw new DiagnosticError(
+        `Duplicate proxy or provider name at proxy-providers[${index}].`,
+      );
+    targets.add(name);
+    const id = registry[name]!["__sub-store"].id;
+    const url = new URL(`/proxy-providers/${id}/mihomo.yaml`, origin).href;
+    if (native.url !== url)
+      throw new DiagnosticError(
+        `Invalid proxy-providers[${index}].url. Check the Worker origin and provider ID against publish.base-url and proxy-providers.yaml.`,
+      );
+  }
+
+  for (const [index, group] of groups.entries()) {
     if (group.use?.some((name) => !Object.hasOwn(providers, name)))
       throw new DiagnosticError(
         `proxy-groups[${index}].use references an undeclared provider.`,
@@ -89,42 +78,27 @@ export function renderProfile(
       (fallback === "GLOBAL" ||
         !(
           BUILTIN_TARGETS.has(fallback) ||
-          profile.proxies.some((p) => p.name === fallback)
+          proxies.some((p) => p.name === fallback)
         ))
     )
       throw new DiagnosticError(
         `proxy-groups[${index}] has an invalid empty-fallback proxy.`,
       );
     if (
-      !group.proxies.length &&
+      !group.proxies?.length &&
       !group.use?.length &&
       !group["include-all"] &&
-      !group["include-all-providers"] &&
+      !(group["include-all-providers"] && names.length) &&
       !group["include-all-proxies"]
-    ) {
-      if (!fallback)
-        throw new DiagnosticError(`proxy-groups[${index}] has no members.`);
-      return { ...group, proxies: [fallback] };
-    }
-    if (target === "stash" && group["include-all-providers"]) {
-      const { "include-all-providers": _include, ...native } = group;
-      return { ...native, use: names };
-    }
-    return group;
-  });
-  const compiled = { ...profile, "proxy-groups": groups };
-  assertReferencesExist(compiled);
-  assertAcyclicOutbounds(compiled);
-  const config = removePrivateFields({
-    ...compiled,
-    "proxy-providers": providers,
-  });
-  const output = parseSchema(
-    schemas[target],
-    config,
-    "the generated configuration",
-  );
-  return YAML.stringify(output, { aliasDuplicateObjects: false });
+    )
+      throw new DiagnosticError(`proxy-groups[${index}] has no members.`);
+  }
+
+  assertReferencesExist(profile);
+  assertAcyclicOutbounds(profile);
+  const config = removePrivateFields(profile);
+  parseSchema(schemas[target], config, "the generated configuration");
+  return YAML.stringify(config, { aliasDuplicateObjects: false });
 }
 
 function removePrivateFields(value: unknown): unknown {
@@ -138,9 +112,11 @@ function removePrivateFields(value: unknown): unknown {
 }
 
 function assertReferencesExist(config: NativeConfig): void {
-  const targets = collectTargets(config.proxies, config["proxy-groups"]);
-  for (const [index, group] of config["proxy-groups"].entries()) {
-    for (const [position, member] of group.proxies.entries()) {
+  const proxies = config.proxies ?? [];
+  const groups = config["proxy-groups"] ?? [];
+  const targets = collectTargets(proxies, groups);
+  for (const [index, group] of groups.entries()) {
+    for (const [position, member] of (group.proxies ?? []).entries()) {
       if (!targets.has(member)) {
         throw new DiagnosticError(
           `proxy-groups[${index}].proxies[${position}] references an unknown proxy or group.`,
@@ -148,7 +124,7 @@ function assertReferencesExist(config: NativeConfig): void {
       }
     }
   }
-  for (const [index, proxy] of config.proxies.entries()) {
+  for (const [index, proxy] of proxies.entries()) {
     const dialer = proxy["dialer-proxy"];
     if (
       dialer !== undefined &&
@@ -180,19 +156,19 @@ function assertReferencesExist(config: NativeConfig): void {
 }
 
 function assertAcyclicOutbounds(config: NativeConfig): void {
-  const edges = proxyReferences(config);
+  const proxies = config.proxies ?? [];
+  const groups = config["proxy-groups"] ?? [];
+  const edges = proxyReferences(proxies, groups);
   const active = new Set<string>();
   const complete = new Set<string>();
   const visit = (name: string): void => {
     if (complete.has(name)) return;
     if (active.has(name)) {
-      const group = config["proxy-groups"].findIndex(
-        (item) => item.name === name,
-      );
+      const group = groups.findIndex((item) => item.name === name);
       const location =
         group >= 0
           ? `proxy-groups[${group}]`
-          : `proxies[${config.proxies.findIndex((item) => item.name === name)}]`;
+          : `proxies[${proxies.findIndex((item) => item.name === name)}]`;
       throw new DiagnosticError(
         `Circular proxy or group reference at ${location}.`,
       );
@@ -205,11 +181,14 @@ function assertAcyclicOutbounds(config: NativeConfig): void {
   for (const name of edges.keys()) visit(name);
 }
 
-function proxyReferences(config: NativeConfig): Map<string, string[]> {
+function proxyReferences(
+  proxies: NativeProxy[],
+  groups: NonNullable<NativeConfig["proxy-groups"]>,
+): Map<string, string[]> {
   const edges = new Map(
-    config["proxy-groups"].map((group) => [group.name, group.proxies]),
+    groups.map((group) => [group.name, group.proxies ?? []]),
   );
-  for (const proxy of config.proxies) {
+  for (const proxy of proxies) {
     edges.set(
       proxy.name,
       typeof proxy["dialer-proxy"] === "string" ? [proxy["dialer-proxy"]] : [],
@@ -233,7 +212,7 @@ function ruleTarget(fields: string[]): string | undefined {
 
 function collectTargets(
   proxies: NativeProxy[],
-  groups: NativeConfig["proxy-groups"],
+  groups: NonNullable<NativeConfig["proxy-groups"]>,
 ): Set<string> {
   const targets = new Set(BUILTIN_TARGETS);
   for (const [field, entries] of [

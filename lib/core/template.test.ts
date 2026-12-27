@@ -30,11 +30,31 @@ const registry: Registry = {
     "__sub-store": { id: "0123456789ABCDEFGHJN" },
   },
 };
+const providerUrls = {
+  A: "https://worker.test/proxy-providers/0123456789ABCDEFGHJK/mihomo.yaml",
+  B: "https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml",
+};
+
 function profile(extra: Record<string, unknown> = {}) {
   return PROFILE_SCHEMA.parse({
     "__sub-store": { id: "0123456789ABCDEFGHJP", target: "mihomo" },
     __private: { url: "private" },
-    "proxy-providers": ["B", "A"],
+    "proxy-providers": {
+      B: {
+        type: "http",
+        proxy: "DIRECT",
+        url: providerUrls.B,
+        path: "./providers/B.yaml",
+        interval: 86400,
+      },
+      A: {
+        type: "http",
+        proxy: "DIRECT",
+        url: providerUrls.A,
+        path: "./providers/A.yaml",
+        interval: 86400,
+      },
+    },
     proxies: [{ name: "Static", type: "direct" }],
     "proxy-groups": [
       {
@@ -57,56 +77,56 @@ function profile(extra: Record<string, unknown> = {}) {
   });
 }
 
-test("Mihomo keeps group membership dynamic and shares only requested providers", () => {
+test("Mihomo keeps native config verbatim and strips only __* fields", () => {
   const input = profile();
   const before = structuredClone(input);
   const text = renderProfile(input, registry, origin);
   const result = YAML.parse(text) as Record<string, unknown>;
   expect(result["proxy-providers"]).toEqual({
-    A: {
-      type: "http",
-      proxy: "DIRECT",
-      url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJK/mihomo.yaml",
-      path: "./providers/A.yaml",
-      interval: 86400,
-    },
     B: {
       type: "http",
       proxy: "DIRECT",
-      url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml",
+      url: providerUrls.B,
       path: "./providers/B.yaml",
+      interval: 86400,
+    },
+    A: {
+      type: "http",
+      proxy: "DIRECT",
+      url: providerUrls.A,
+      path: "./providers/A.yaml",
       interval: 86400,
     },
   });
   expect(result.proxies).toEqual(input.proxies);
-  expect(result).toHaveProperty(
-    "proxy-groups.0",
-    expect.objectContaining({
+  expect(result["proxy-groups"]).toEqual([
+    {
+      name: "Select",
+      type: "select",
+      proxies: ["Static", "Auto"],
       use: ["A"],
       filter: "(?i)US",
-      proxies: ["Static", "Auto"],
-    }),
-  );
-  expect(result).toHaveProperty(
-    "proxy-groups.1",
-    expect.objectContaining({
+    },
+    {
+      name: "Auto",
+      type: "url-test",
       "include-all-providers": true,
       "exclude-filter": "test",
-    }),
-  );
+    },
+  ]);
   expect(text).not.toMatch(
     /secret|private|__sub-store|override|Unshared|prefix|\$info/,
   );
   expect(input).toEqual(before);
 });
 
-test.each(["mihomo", "mihomo-smart"])(
+test.each(["mihomo", "mihomo-smart", "stash"] as const)(
   "%s keeps native provider settings separate from registry credentials",
   (target) => {
     const providers = {
       A: {
         type: "http",
-        url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJK/mihomo.yaml",
+        url: providerUrls.A,
         path: "./client/A.yaml",
         proxy: "DIRECT",
         interval: 3600,
@@ -124,10 +144,7 @@ test.each(["mihomo", "mihomo-smart"])(
 );
 
 test("native providers cannot point to a private source or a different Worker provider", () => {
-  for (const url of [
-    "https://private.test/source",
-    "https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml",
-  ]) {
+  for (const url of ["https://private.test/source", providerUrls.B]) {
     const input = profile({ "proxy-providers": { A: { type: "http", url } } });
     expect(() => renderProfile(input, registry, origin)).toThrow(
       /proxy-providers\[0\].url.*Worker/,
@@ -135,48 +152,70 @@ test("native providers cannot point to a private source or a different Worker pr
   }
 });
 
-test("Stash uses a remote list with explicit membership, native settings and no local sources", () => {
-  const body = renderProfile(
-    profile({
-      "__sub-store": { id: "0123456789ABCDEFGHJP", target: "stash" },
-      "proxy-groups": [
-        {
-          name: "Select",
-          type: "smart",
-          "include-all-providers": true,
-          "policy-priority": "US:1.2",
-        },
-      ],
-    }),
-    registry,
-    origin,
-  );
+test("Stash preserves include-all-providers without expanding use or injecting defaults", () => {
+  const input = {
+    "__sub-store": { id: "0123456789ABCDEFGHJP", target: "stash" as const },
+    mode: "rule",
+    __anchors: { smart: { type: "smart" } },
+    "proxy-groups": [
+      {
+        name: "Select",
+        type: "smart",
+        "include-all-providers": true,
+        "policy-priority": "US:1.2",
+      },
+    ],
+    "proxy-providers": {
+      B: {
+        url: providerUrls.B,
+        path: "./providers/B.yaml",
+        interval: 86400,
+      },
+      A: {
+        url: providerUrls.A,
+        path: "./providers/A.yaml",
+        interval: 86400,
+      },
+    },
+    rules: ["MATCH,Select"],
+  };
+  const body = renderProfile(input, registry, origin);
   const result = YAML.parse(body) as Record<string, unknown>;
-  expect(result).toHaveProperty("proxy-groups.0", {
-    name: "Select",
-    type: "smart",
-    "policy-priority": "US:1.2",
-    proxies: [],
-    use: ["B", "A"],
-  });
-  expect(result).toHaveProperty("proxy-providers.B", {
-    url: "https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml",
-    path: "./providers/B.yaml",
-    interval: 86400,
-  });
+  expect(Object.keys(result)).toEqual([
+    "mode",
+    "proxy-groups",
+    "proxy-providers",
+    "rules",
+  ]);
+  expect(result).not.toHaveProperty("proxies");
+  expect(result["proxy-groups"]).toEqual([
+    {
+      name: "Select",
+      type: "smart",
+      "include-all-providers": true,
+      "policy-priority": "US:1.2",
+    },
+  ]);
+  expect(result["proxy-providers"]).toEqual(input["proxy-providers"]);
 });
 
 test("bad references, duplicate names and cycles fail before upload", () => {
   const group = { type: "select", name: "Select" };
   for (const extra of [
-    { "proxy-providers": ["Unknown"] },
-    { "proxy-providers": ["A", "A"] },
-    { "proxy-providers": ["B"] },
+    { "proxy-providers": { Unknown: { url: providerUrls.A } } },
+    { "proxy-providers": { B: { url: providerUrls.B } } },
+    {
+      "proxy-providers": undefined,
+      "proxy-groups": [{ ...group, "include-all-providers": true }],
+    },
+    { "proxy-groups": [{ ...group, "empty-fallback": "REJECT" }] },
     { "proxy-groups": [{ ...group, use: ["Unshared"] }] },
     { "proxy-groups": [{ ...group, proxies: ["A"] }] },
     { "proxy-groups": [{ ...group, proxies: ["Missing"] }] },
     { "proxy-groups": [{ ...group, proxies: ["Select"] }] },
-    { "proxy-groups": [{ ...group, "empty-fallback": "Missing" }] },
+    {
+      "proxy-groups": [{ ...group, use: ["A"], "empty-fallback": "Missing" }],
+    },
     {
       "proxy-groups": [{ ...group, proxies: ["Static"] }],
       proxies: [{ name: "Static", type: "direct", "dialer-proxy": "Select" }],
@@ -192,7 +231,8 @@ test("bad references, duplicate names and cycles fail before upload", () => {
     expect(() => renderProfile(profile(extra), registry, origin)).toThrow();
 });
 
-test("the profile schema rejects private provider definitions, old metadata and synthetic info groups", () => {
+test("the profile schema rejects name lists, private provider definitions, old metadata and synthetic info groups", () => {
+  expect(() => profile({ "proxy-providers": ["A", "B"] })).toThrow();
   expect(() => profile({ "proxy-providers": registry })).toThrow();
   expect(() => profile({ "proxy-providers": { A: registry.A } })).toThrow();
   expect(() =>

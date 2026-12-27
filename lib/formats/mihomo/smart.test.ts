@@ -37,7 +37,12 @@ __smart: &smart
   empty-fallback: REJECT
   __private: removed
 proxy-providers:
-  - Example
+  Example:
+    type: http
+    url: https://worker.test/proxy-providers/0123456789ABCDEFGHJM/mihomo.yaml
+    path: ./Example.yaml
+    interval: 86400
+    proxy: DIRECT
 proxy-groups:
   - <<: *smart
     name: Auto
@@ -86,14 +91,12 @@ test("Smart profiles retain providers and preserve native Smart settings and YAM
     {
       ...smart,
       name: "Auto",
-      proxies: [],
       "include-all-providers": true,
       filter: "US",
     },
     {
       ...smart,
       name: "Empty",
-      proxies: [],
       use: ["Example"],
       filter: "Missing",
     },

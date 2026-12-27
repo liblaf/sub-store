@@ -99,9 +99,14 @@ test.each([
     /proxy-groups\[0\]\.use.*undeclared provider/,
   ],
   [
+    "a provider name list",
+    `proxy-providers: [${secret}]`,
+    /proxy-providers.*mapping/,
+  ],
+  [
     "an invalid native provider mapping",
     `proxy-providers: { ${secret}: { type: file, path: ${secret} } }`,
-    /proxy-providers.*list.*mapping/,
+    /proxy-providers\[0\]\.url/,
   ],
 ])(
   "update identifies %s without printing private data",

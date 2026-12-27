@@ -10,7 +10,7 @@ export type MihomoProxy = z.infer<typeof MIHOMO_PROXY_SCHEMA>;
 export const MIHOMO_PROXY_GROUP_SCHEMA = z.looseObject({
   name: z.string(),
   type: z.enum(["select", "url-test", "fallback", "load-balance"]),
-  proxies: z.array(z.string()),
+  proxies: z.array(z.string()).optional(),
   url: z.string().optional(),
   lazy: z.boolean().optional(),
   "expected-status": z.union([z.number(), z.string()]).optional(),
@@ -20,8 +20,8 @@ export const MIHOMO_PROXY_GROUP_SCHEMA = z.looseObject({
 export type MihomoProxyGroup = z.infer<typeof MIHOMO_PROXY_GROUP_SCHEMA>;
 
 export const MIHOMO_CONFIG_SCHEMA = z.looseObject({
-  proxies: z.array(MIHOMO_PROXY_SCHEMA),
-  "proxy-groups": z.array(MIHOMO_PROXY_GROUP_SCHEMA),
+  proxies: z.array(MIHOMO_PROXY_SCHEMA).optional(),
+  "proxy-groups": z.array(MIHOMO_PROXY_GROUP_SCHEMA).optional(),
   rules: z.array(z.string()).optional(),
 });
 
@@ -34,5 +34,5 @@ export const MIHOMO_SMART_PROXY_GROUP_SCHEMA = MIHOMO_PROXY_GROUP_SCHEMA.extend(
 );
 
 export const MIHOMO_SMART_CONFIG_SCHEMA = MIHOMO_CONFIG_SCHEMA.extend({
-  "proxy-groups": z.array(MIHOMO_SMART_PROXY_GROUP_SCHEMA),
+  "proxy-groups": z.array(MIHOMO_SMART_PROXY_GROUP_SCHEMA).optional(),
 });
