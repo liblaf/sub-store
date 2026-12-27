@@ -72,7 +72,9 @@ bun run ./cli/bin/sub-store.ts update
 
 Use `sub-store update --config /path/to/config.toml` to select another configuration folder. The CLI discovers non-hidden `*.yaml` files under the adjacent `profiles/` directory. It checks IDs, references and local snapshots and runs `mihomo -t` on the Mihomo targets before prompting.
 
-For each file provider, paste the final download URL at the hidden prompt. Press Enter to skip it and keep the previous snapshot. For providers that require a direct connection, first check the route on the machine running the CLI. The CLI makes a single request without following redirects. The configuration download route on a client is independent of this request.
+For each file provider, paste the final download URL. The URL is visible as you edit it. Press Enter to submit it and clear the prompt, or leave it blank to skip the update and keep the previous snapshot.
+
+For providers that require a direct connection, first check the route on the machine running the CLI. The CLI makes a single request without following redirects. The configuration download route on a client is independent of this request.
 
 A successful download must contain a nonempty YAML `proxies` list. The CLI saves the original proxies and private `__sub-store` metadata together with mode `0600` using an atomic rename. It uploads each provider independently, then publishes the profiles that have all their providers available.
 

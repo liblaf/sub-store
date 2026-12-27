@@ -50,7 +50,7 @@
   "dependencies": {
     "@commander-js/extra-typings": "^15.0.0",
     "@inquirer/confirm": "^8.0.3",
-    "@inquirer/password": "^7.0.3",
+    "@inquirer/input": "^7.0.3",
     "commander": "^15.0.0",
     "platformdirs": "^4.3.8-rc3",
     "yaml": "^2.9.0",

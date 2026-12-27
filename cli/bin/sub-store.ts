@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { program } from "@commander-js/extra-typings";
 import confirm from "@inquirer/confirm";
-import password from "@inquirer/password";
+import input from "@inquirer/input";
 
 import { resolvePublishConfig, subStoreConfigDir } from "@/cli/config";
 import { describeError } from "@/lib/diagnostics";
@@ -26,10 +26,10 @@ program
       const settings = await resolvePublishConfig({ configPath });
       const result = await update(path.dirname(configPath), settings, {
         askUrl: () =>
-          password({
-            message: "Ephemeral URL (Enter to skip)",
-            toggleMask: false,
-          }),
+          input(
+            { message: "Ephemeral URL (Enter to skip)" },
+            { clearPromptOnDone: true },
+          ),
         retryUpload: () =>
           confirm({
             message: "Retry saved upload without downloading again?",

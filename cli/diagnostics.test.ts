@@ -51,6 +51,26 @@ function failure(): string {
   return stderr;
 }
 
+test("the URL is visible while editing and omitted from cancellation diagnostics", async () => {
+  await fs.writeFile(
+    path.join(directory, "proxy-providers.yaml"),
+    `proxy-providers:
+  Manual: { type: file, path: ./manual.yaml, __sub-store: { id: ${id} } }`,
+  );
+  await fs.writeFile(
+    path.join(directory, "profiles", profile),
+    `__sub-store: { id: ${id}, target: stash }`,
+  );
+  const url = "https://example.test/once";
+  const child = spawnSync(
+    [process.execPath, cli, "update", "--config", "config.toml"],
+    { cwd: directory, stdin: Buffer.from(`${url}\x03`) }, // Ctrl+C before submission
+  );
+  expect(child.exitCode).toBe(130);
+  expect(child.stdout.toString()).toContain(url);
+  expect(child.stderr.toString()).not.toContain(url);
+});
+
 test.each([
   [
     "a duplicate YAML key",
